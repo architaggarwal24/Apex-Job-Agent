@@ -183,7 +183,7 @@ def _opera_program(path: str, probe: Probe) -> str:
 
 def _mac_apps(probe: Probe):
     """(bundle path, bundle id lowercased, name, program) for each .app we can read."""
-    for folder in ("/Applications", str(probe.home / "Applications")):
+    for folder in ("/Applications", posixpath.join(Path(probe.home).as_posix(), "Applications")):
         for entry in probe.listdir(folder):
             if not entry.endswith(".app"):
                 continue
@@ -255,7 +255,7 @@ def system_default(probe: Probe, found: dict[str, str]) -> dict | None:
             return {"id": "other", "name": Path(exe.replace("\\", "/")).stem.title(), "path": exe, "drivable": True}
         return {"id": None, "name": prog[:60], "path": None, "drivable": False}
     if probe.os == "macos":
-        ls = probe.read_plist(str(probe.home / MAC_LS)) or {}
+        ls = probe.read_plist(posixpath.join(Path(probe.home).as_posix(), MAC_LS)) or {}
         bundle = ""
         for h in ls.get("LSHandlers") or []:
             if isinstance(h, dict) and h.get("LSHandlerURLScheme") in ("https", "http"):

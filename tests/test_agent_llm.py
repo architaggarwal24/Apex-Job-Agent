@@ -321,7 +321,8 @@ class ScreenParityTests(unittest.TestCase):
             (tmp / "agentModel.mjs").write_text((ROOT / "frontend" / "src" / "lib" / "agentModel.js").read_text(encoding="utf-8"), encoding="utf-8")
             (tmp / "check.mjs").write_text((ROOT / "tests" / "fixtures" / "agent_model_check.mjs").read_text(encoding="utf-8"), encoding="utf-8")
             r = subprocess.run(["node", str(tmp / "check.mjs")], input=json.dumps({"rules": A.RULES, "words": A.AGENT_WORDS,
-                               "models": list(CapabilityTests.CASES), "info": info}), capture_output=True, text=True, timeout=60)
+                               "models": list(CapabilityTests.CASES), "info": info}), capture_output=True, text=True,
+                               encoding="utf-8", timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr[-2000:])
         out = json.loads(r.stdout)
         for model in CapabilityTests.CASES:

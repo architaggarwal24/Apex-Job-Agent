@@ -176,7 +176,7 @@ class ServerTests(unittest.TestCase):
         hdr = {**self.ext, "X-Apex-Key": key}
         try:                                                   # refused before it is read: 413, or the line is cut
             self.assertEqual(req(self.url + "/apex/logins", "POST", b"x" * (BR.MAX_BODY + 1), hdr)[0], 413)
-        except urllib.error.URLError:
+        except (urllib.error.URLError, ConnectionError):         # Windows resets the line while the reply is read
             pass
         self.assertEqual(self.b.received, 0)
         self.assertEqual(req(self.url + "/apex/logins", "POST", b"not json", hdr)[0], 400)
@@ -198,7 +198,7 @@ class ExtensionHelperTests(unittest.TestCase):
             tmp = Path(d)
             (tmp / "logins.mjs").write_text((EXT / "logins.js").read_text(encoding="utf-8"), encoding="utf-8")
             (tmp / "check.mjs").write_text((ROOT / "tests" / "fixtures" / "bring_logins_check.mjs").read_text(encoding="utf-8"), encoding="utf-8")
-            r = subprocess.run(["node", str(tmp / "check.mjs")], capture_output=True, text=True, timeout=60)
+            r = subprocess.run(["node", str(tmp / "check.mjs")], capture_output=True, text=True, encoding="utf-8", timeout=60)
         if r.returncode != 0:
             raise AssertionError(r.stderr[-2000:])
         cls.o = json.loads(r.stdout)
@@ -224,9 +224,16 @@ class ExtensionHelperTests(unittest.TestCase):
         self.assertIn(f"{BR.PORT}", src)
 
 
-def extension_id(path: Path) -> str:
-    """Chromium's id for an unpacked extension: from the SHA-256 of its folder's path."""
-    return "".join("abcdefghijklmnop"[int(c, 16)] for c in hashlib.sha256(str(path).encode()).hexdigest()[:32])
+def pin_extension_id(manifest: dict) -> str:
+    """Give an unpacked copy a "key", so its id is the same on every OS (Chromium derives an
+    unpacked extension's id from its folder path otherwise, hashed differently on Windows)."""
+    import base64
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    der = rsa.generate_private_key(public_exponent=65537, key_size=2048).public_key().public_bytes(
+        serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+    manifest["key"] = base64.b64encode(der).decode()
+    return "".join("abcdefghijklmnop"[int(c, 16)] for c in hashlib.sha256(der).hexdigest()[:32])
 
 
 @unittest.skipUnless(HAVE_CHROMIUM, "no usable Chromium for Playwright")
@@ -245,8 +252,11 @@ class RealExtensionTests(unittest.TestCase):
             self.addCleanup(port_bridge.stop)
             for f in ("logins.js", "popup.js"):                   # point the copy at this test's bridge
                 p = ext / f
-                p.write_text(p.read_text().replace(f"127.0.0.1:{BR.PORT}", f"127.0.0.1:{port_bridge.port}"))
-            mf = json.loads((ext / "manifest.json").read_text())
+                p.write_text(p.read_text(encoding="utf-8").replace(f"127.0.0.1:{BR.PORT}", f"127.0.0.1:{port_bridge.port}"),
+                             encoding="utf-8")
+            mf = json.loads((ext / "manifest.json").read_text(encoding="utf-8"))
+            ext_id = pin_extension_id(mf)
+            (ext / "manifest.json").write_text(json.dumps(mf), encoding="utf-8")
             code = port_bridge.new_code()
             with sync_playwright() as pw:
                 everyday = pw.chromium.launch_persistent_context(
@@ -258,7 +268,7 @@ class RealExtensionTests(unittest.TestCase):
                                            "secure": True, "httpOnly": True, "sameSite": "None", "expires": time.time() + 86400},
                                           {"name": "SID", "value": "GOOGLE", "domain": ".google.com", "path": "/"}])
                     popup = everyday.new_page()
-                    popup.goto(f"chrome-extension://{extension_id(ext)}/popup.html")
+                    popup.goto(f"chrome-extension://{ext_id}/popup.html")
                     try:
                         popup.wait_for_selector("#pair:not([hidden])", timeout=8000)
                     except Exception:

@@ -22,6 +22,7 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -587,6 +588,9 @@ class SourcesHttpTests(unittest.TestCase):
         with mock.patch("tracking.pipeline.run", lambda **kw: {"total_found": 0}):
             self.assertEqual(self.alice.post("/api/pipeline/run", json={"quick": True, "sources": ["himalayas"]}).status_code, 200)
             self.assertEqual(self.alice.post("/api/pipeline/run", json={"sources": "himalayas"}).status_code, 400)
+            for t in threading.enumerate():          # the run happens on a thread: let it finish before the
+                if t.name == "pipeline-run":         # temp folder goes (Windows cannot delete an open database)
+                    t.join(10)
 
 
 if __name__ == "__main__":

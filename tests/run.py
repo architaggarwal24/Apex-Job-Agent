@@ -55,10 +55,11 @@ def main(argv=None) -> int:
     groups = split(modules(args.fast), max(1, args.jobs))
     started = time.monotonic()
     procs = []
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}       # read back as UTF-8 below (Windows defaults to cp1252)
     for g in groups:
         out = tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace")
         cmd = [sys.executable, "-m", "unittest", *[f"tests.{n}" for n in g]]
-        procs.append((g, out, subprocess.Popen(cmd, cwd=ROOT, stdout=out, stderr=subprocess.STDOUT)))
+        procs.append((g, out, subprocess.Popen(cmd, cwd=ROOT, env=env, stdout=out, stderr=subprocess.STDOUT)))
 
     ran, failed = 0, []
     for g, out, p in procs:

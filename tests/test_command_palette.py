@@ -34,7 +34,7 @@ class PaletteJsTests(unittest.TestCase):
             (tmp / "palette.mjs").write_text((SRC / "lib" / "palette.js").read_text(encoding="utf-8"), encoding="utf-8")
             (tmp / "check.mjs").write_text((ROOT / "tests" / "fixtures" / "palette_check.mjs").read_text(encoding="utf-8"),
                                            encoding="utf-8")
-            r = subprocess.run(["node", str(tmp / "check.mjs")], capture_output=True, text=True, timeout=60)
+            r = subprocess.run(["node", str(tmp / "check.mjs")], capture_output=True, text=True, encoding="utf-8", timeout=60)
         if r.returncode != 0:
             raise AssertionError(f"node failed: {r.stderr[-2000:]}")
         cls.out = json.loads(r.stdout)

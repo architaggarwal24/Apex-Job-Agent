@@ -74,8 +74,9 @@ class CloudSyncTests(unittest.TestCase):
         self.assertTrue(st["connected"])
         self.assertEqual(self.settings.read("cloud_refresh_token"), "rt-1")
         import sqlite3
-        raw = sqlite3.connect(str(self.settings.path)).execute(
-            "SELECT value FROM settings WHERE key='cloud_refresh_token'").fetchone()[0]
+        from contextlib import closing
+        with closing(sqlite3.connect(str(self.settings.path))) as db:    # closed: Windows cannot delete an open file
+            raw = db.execute("SELECT value FROM settings WHERE key='cloud_refresh_token'").fetchone()[0]
         self.assertNotIn("rt-1", raw, "the token is encrypted at rest")
         self.assertNotIn("right", json.dumps([r[3] for r in self.fake.requests[1:]]), "the password is used once")
 

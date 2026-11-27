@@ -191,7 +191,7 @@ class PrefsScriptUnderNodeTests(unittest.TestCase):
             tmp = Path(tmp)
             (tmp / "prefs.mjs").write_text(PREFS_JS, encoding="utf-8")          # prefs.js has no imports, so it loads as-is
             (tmp / "check.mjs").write_text((ROOT / "tests" / "fixtures" / "prefs_check.mjs").read_text(encoding="utf-8"), encoding="utf-8")
-            r = subprocess.run(["node", str(tmp / "check.mjs")], capture_output=True, text=True, timeout=60)
+            r = subprocess.run(["node", str(tmp / "check.mjs")], capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("ALL PREFS", r.stdout)
 
