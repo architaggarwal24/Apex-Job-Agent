@@ -7,21 +7,29 @@ import os
 from pathlib import Path
 from dotenv import load_dotenv
 
-ROOT = Path(__file__).resolve().parent.parent
-load_dotenv(ROOT / ".env")
+ROOT = Path(__file__).resolve().parent.parent      # the code (and the built UI)
+# Where YOUR files live: databases, logs, the resume, .env. The project folder when
+# you run from source; the desktop app sets APEX_HOME to the per-user app-data folder
+# (%APPDATA%\com.apex.desktop on Windows), so installing or updating Apex never
+# touches your data.
+HOME = Path(os.getenv("APEX_HOME") or ROOT).expanduser()
+load_dotenv(HOME / ".env")
+if HOME != ROOT:
+    load_dotenv(ROOT / ".env")                         # defaults shipped beside the code, if any
 
 
 class Config:
     # ── Paths ─────────────────────────────────────────────────────
     ROOT_DIR        = ROOT
-    DATA_DIR        = ROOT / "data"
-    LOGS_DIR        = ROOT / "logs"
-    SESSIONS_DIR    = ROOT / "data" / "sessions"
-    SCREENSHOTS_DIR = ROOT / "data" / "screenshots"
-    COOKIES_DIR     = ROOT / "data" / "cookies"
-    RESUME_PATH     = ROOT / "resume.pdf"
-    PROFILE_DB_PATH = ROOT / "data" / "profile.db"
-    JOBS_DB_PATH    = ROOT / "data" / "jobs.db"
+    HOME_DIR        = HOME
+    DATA_DIR        = HOME / "data"
+    LOGS_DIR        = HOME / "logs"
+    SESSIONS_DIR    = HOME / "data" / "sessions"
+    SCREENSHOTS_DIR = HOME / "data" / "screenshots"
+    COOKIES_DIR     = HOME / "data" / "cookies"
+    RESUME_PATH     = HOME / "resume.pdf"
+    PROFILE_DB_PATH = HOME / "data" / "profile.db"
+    JOBS_DB_PATH    = HOME / "data" / "jobs.db"
 
     # ── LLM ───────────────────────────────────────────────────────
     LLM_PROVIDER    = os.getenv("LLM_PROVIDER",    "nvidia").lower().strip()

@@ -60,6 +60,12 @@ next-env.d.ts
 # ── The public website: its own repository (see site/README.md) ──
 /site/
 
+# ── Desktop app (Tauri) build output ─────────────────────────
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
+desktop/src-tauri/engine/*
+!desktop/src-tauri/engine/README.txt
+
 # ── Hosting / tooling state ──────────────────────────────────
 .vercel/
 .supabase/
@@ -79,3 +85,6 @@ _sync/
 _to_delete/
 tmp/
 *.tmp
+
+# Files Claude hands over (zips, previews) - not part of the project
+Claude outputs/

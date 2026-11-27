@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Apex</title>
+<style>
+  :root { --bg:#f2f1ee; --ink:#101014; --muted:#5e5e60; --line:#c9c8c7; --danger:#b3261e; color-scheme:light dark }
+  @media (prefers-color-scheme: dark) { :root { --bg:#121316; --ink:#f2f1ee; --muted:#a2a2a0; --line:#363739; --danger:#ff8a80 } }
+  * { margin:0; box-sizing:border-box }
+  html, body { height:100%; overflow:hidden }
+  body { background:var(--bg); color:var(--ink); font:15px/1.5 "Segoe UI", system-ui, -apple-system, sans-serif;
+         display:grid; place-items:center; user-select:none; -webkit-user-select:none }
+  main { display:grid; justify-items:center; gap:18px; text-align:center; max-width:30rem; padding:24px }
+  .mark { width:56px; height:56px; background:var(--ink); color:var(--bg); display:grid; place-items:center }
+  .mark svg { width:32px; height:32px }
+  h1 { font-size:22px; font-weight:600; letter-spacing:-.01em }
+  p { color:var(--muted) }
+  .bar { width:180px; height:2px; background:var(--line); overflow:hidden }
+  .bar i { display:block; width:40%; height:100%; background:var(--ink); animation:slide 1.2s cubic-bezier(.65,0,.35,1) infinite }
+  @keyframes slide { from { transform:translateX(-100%) } to { transform:translateX(250%) } }
+  .error { color:var(--danger); display:none }
+  body.failed .bar { display:none } body.failed .error { display:block }
+  @media (prefers-reduced-motion: reduce) { .bar i { animation:none; width:100% } }
+</style>
+</head>
+<body>
+<main>
+  <span class="mark" aria-hidden="true">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17.5 12 6l7 11.5"/><path d="M8.5 17.5h7"/></svg>
+  </span>
+  <h1 id="title">Starting Apex</h1>
+  <p id="sub">Getting the engine ready. This takes a few seconds the first time.</p>
+  <div class="bar" role="progressbar" aria-label="Starting"><i></i></div>
+  <p class="error" id="error" role="alert"></p>
+</main>
+<script>
+  window.apexFailed = function (message) {
+    document.body.classList.add('failed')
+    document.getElementById('title').textContent = 'Apex could not start'
+    document.getElementById('sub').textContent = 'Quit Apex from the tray icon and open it again. If it keeps happening, send the log files to support.'
+    document.getElementById('error').textContent = message
+  }
+</script>
+</body>
+</html>

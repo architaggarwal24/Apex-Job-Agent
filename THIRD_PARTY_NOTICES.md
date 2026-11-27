@@ -26,6 +26,14 @@ its own licence. The full licence texts ship with each package (in `site-package
 | cryptography | Apache-2.0 OR BSD-3-Clause | https://github.com/pyca/cryptography |
 | itsdangerous | BSD-3-Clause | https://github.com/pallets/itsdangerous |
 
+## Desktop app
+
+| Package | Licence | Project |
+|---|---|---|
+| Tauri and its plugins (single-instance, updater, dialog, opener) | MIT or Apache-2.0 | https://github.com/tauri-apps/tauri |
+| serde, serde_json, log | MIT or Apache-2.0 | https://github.com/serde-rs |
+| PyInstaller (packages the engine; its bootloader exception lets the result be distributed under any licence) | GPL-2.0 with bootloader exception | https://github.com/pyinstaller/pyinstaller |
+
 ## Web UI
 
 | Package | Licence | Project |

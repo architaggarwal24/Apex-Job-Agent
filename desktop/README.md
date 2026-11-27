@@ -1,0 +1,79 @@
+# Apex desktop app
+
+A small native app (Tauri 2, Rust) around the Apex engine. It gives Apex a real window,
+a tray icon, an installer and updates, and it keeps your data in your own app-data folder.
+The engine is still the Python app, packaged and bundled inside; it is ported to Rust
+step by step later (see the roadmap).
+
+## How it works
+
+1. The app opens a window with a short "Starting Apex" screen (`splash/`).
+2. It starts the engine on a free local port (127.0.0.1 only), with your data in
+   `%APPDATA%\com.apex.desktop` on Windows (`APEX_HOME`).
+3. When the engine answers, the window loads its UI. Links to job postings and other
+   sites open in your normal browser.
+4. Closing the window keeps Apex running in the tray, so queued applications keep going.
+   **Quit Apex** in the tray menu stops it. If the app ever crashes, the engine notices
+   and stops itself within a few seconds.
+5. In an installed build, Apex checks for updates on start and asks before installing one.
+
+The engine's pages get no access to Tauri commands (`src-tauri/capabilities/`).
+
+## Run it while developing
+
+Prerequisites: Rust (rustup), Node 20.9+, and the Apex Python environment from the main README.
+
+```powershell
+cd desktop
+npm install
+npm run dev
+```
+
+A debug build runs the repository's `main.py` with `.venv\Scripts\python.exe` (or
+`APEX_ENGINE_PYTHON`, or `python` on PATH) and uses the repository's own `data/` folder.
+Build the UI once first (`cd frontend && npm run build`).
+
+## Build the installer (Windows)
+
+```powershell
+.venv\Scripts\activate
+.\desktop\scripts\build-engine.ps1     # builds the UI, packages the engine into desktop\src-tauri\engine\
+cd desktop
+npm install
+npm run build
+```
+
+The installers are in `desktop\src-tauri\target\release\bundle\` (`nsis\Apex_*_x64-setup.exe`
+and `msi\Apex_*_x64_en-US.msi`). The packaged engine is about 390 MB on disk and the
+installer about 170 MB, mostly the Python runtime and the Playwright driver; both shrink
+as parts move to Rust.
+
+Pushing a version tag (`git tag v0.1.0 && git push --tags`) builds the same thing on GitHub
+(`.github/workflows/desktop-release.yml`) and attaches it to a draft release.
+
+## Before the first public release
+
+- **Updates.** Run `npx tauri signer generate -w apex-updater.key`, keep the private key
+  safe, add it as the `TAURI_SIGNING_PRIVATE_KEY` secret (and its password as
+  `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`), and paste the public key into `plugins.updater.pubkey`
+  in `src-tauri/tauri.conf.json`. Set `plugins.updater.endpoints` to your repository's
+  `releases/latest/download/latest.json`. Until then, the update check finds nothing and stays quiet.
+- **Code signing.** Unsigned installers make Windows SmartScreen warn people. Azure Trusted
+  Signing is the low-cost route: create an account and certificate profile, then add to
+  `bundle.windows` in `tauri.conf.json`:
+  `"signCommand": "trusted-signing-cli -e <endpoint> -a <account> -c <profile> %1"`
+  and the `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `AZURE_TENANT_ID` secrets in the workflow.
+- **Version.** Bump `version` in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and
+  `package.json` together.
+
+## Files
+
+| Path | What it is |
+|---|---|
+| `src-tauri/src/lib.rs` | Window, tray, link handling, update check |
+| `src-tauri/src/engine.rs` | Starting, watching and stopping the engine |
+| `src-tauri/tauri.conf.json` | App name, installer, icons, updater |
+| `splash/index.html` | The "Starting Apex" screen |
+| `engine/apex-engine.spec` | PyInstaller recipe for the engine |
+| `scripts/build-engine.ps1`, `.sh` | Build the UI and the engine for bundling |
+| `icon-source.png` | The 1024 px source for every icon size (`npm run icons`) |

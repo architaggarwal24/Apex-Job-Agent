@@ -1,0 +1,15 @@
+{
+  "name": "apex-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The Apex desktop app: a Tauri shell around the Apex engine.",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "icons": "tauri icon icon-source.png"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.12.6"
+  }
+}

@@ -71,7 +71,19 @@ def available() -> str | None:
         import browser_use  # noqa: F401
     except Exception as e:                                   # not installed, or broken
         return f"browser-use is not installed on this computer ({type(e).__name__})"
+    version = _bu_version()
+    if version and version.split(".")[0].isdigit() and int(version.split(".")[0]) >= 1:
+        # 1.0 is a rewrite (no BrowserSession, no browser_use.llm.openai): the agent below speaks 0.x
+        return f"browser-use {version} is installed, but Apex needs 0.13 or later 0.x (pip install \"browser-use>=0.13,<1.0\")"
     return None
+
+
+def _bu_version() -> str:
+    try:
+        from importlib.metadata import version
+        return version("browser-use")
+    except Exception:
+        return ""
 
 
 def site_of(host: str) -> str:

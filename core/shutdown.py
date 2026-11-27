@@ -125,6 +125,51 @@ combined_cancel_event = _CombinedCancelEvent()
 
 # ── Ctrl+C ownership and child processes (main.py) ─────────────────────────
 
+def parent_alive(pid: int) -> bool:
+    """Is process `pid` still running? Never signals it (on Windows os.kill would
+    terminate it, so the check goes through OpenProcess/GetExitCodeProcess)."""
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        import ctypes
+        k32 = ctypes.windll.kernel32
+        handle = k32.OpenProcess(0x1000, False, pid)        # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        try:
+            code = ctypes.c_ulong()
+            if not k32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                return False
+            return code.value == 259                       # STILL_ACTIVE
+        finally:
+            k32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def watch_parent(pid: int, interval: float = 2.0, grace: float = 4.0, alive=parent_alive, exit_fn=os._exit):
+    """The desktop app starts this engine and passes its own pid. If the app goes
+    away without stopping us (a crash, a killed process), stop background work and
+    exit too, so no orphaned engine keeps a port and the browser open. Runs in a
+    daemon thread; returns the thread."""
+    def run():
+        import time
+        while alive(pid):
+            time.sleep(interval)
+        logger.info("[Shutdown] The desktop app is gone; stopping the engine")
+        shutdown_event.set()
+        time.sleep(grace)
+        exit_fn(0)
+    t = threading.Thread(target=run, name="parent-watch", daemon=True)
+    t.start()
+    return t
+
+
 def make_server(config):
     """
     A uvicorn.Server that leaves Ctrl+C/SIGTERM to the process's own handler (main.py).

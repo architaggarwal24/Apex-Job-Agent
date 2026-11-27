@@ -1,7 +1,7 @@
 # Apex Job Agent
 
 [![License: Proprietary](https://img.shields.io/badge/license-proprietary-lightgrey.svg)](LICENSE)
-![Python](https://img.shields.io/badge/python-3.10%2B-blue)
+![Python](https://img.shields.io/badge/python-3.11%2B-blue)
 ![Node](https://img.shields.io/badge/node-%E2%89%A520.9-green)
 
 A self-hosted job-search copilot. Apex finds jobs, scores them against your profile, prepares a tailored
@@ -99,7 +99,7 @@ scrape ─▶ score ─▶ you approve ─▶ queue worker prepares it ─▶ re
 
 ## Requirements
 
-- **Python 3.10 or newer** (developed and tested on 3.12)
+- **Python 3.11 or newer** (developed and tested on 3.12; the browser agent needs 3.11+)
 - **Node.js 20.9+**, only to build the web UI once (it is not needed at runtime)
 - **Opera** (a Chromium-based browser). The agent drives your real, already-logged-in Opera profile, which is why
   no job-site passwords are ever stored. The example paths in `.env.example` are for Windows; on other systems
@@ -195,6 +195,13 @@ If you leave the two keys unset, Apex generates `data/.session_secret` and `data
 **Back up `data/.master.key`:** if you lose it, encrypted data cannot be recovered. For a real deployment, set
 `APP_ENCRYPTION_KEY` from your host's secret store instead.
 
+## The desktop app
+
+`desktop/` is a native app (Tauri 2, Rust) that wraps everything above into one installer:
+a window and a tray icon, your data in your own app-data folder, and updates. It runs the
+same engine, packaged with PyInstaller. Build it with `desktop\scripts\build-engine.ps1`
+and then `npm run build` in `desktop/`; see [`desktop/README.md`](desktop/README.md).
+
 ## The local runner
 
 By default the server does the browser work itself. The **runner** is the alternative: a small program on your own
@@ -231,6 +238,7 @@ apex_agent/
 ├── tracking/               pipeline.py: scrape → dedupe → score → brief
 ├── server/                 FastAPI app, routes/, WebSocket and SSE, static shell for the UI
 ├── frontend/               Next.js 16 + React 19 UI (static export served by FastAPI)
+├── desktop/                the desktop app: Tauri shell, engine packaging, installer
 ├── tests/                  unittest suite and fixtures
 ├── docs/                   HOW_TO_TEST, MULTI_USER_STATUS, security-audit (report + fixes)
 └── .env.example

@@ -261,6 +261,12 @@ if __name__ == "__main__":
                         help="Also run the Next.js dev server (hot reload) in this terminal")
     args = parser.parse_args()
 
+    # Started by the desktop app (desktop/src-tauri): follow it if it goes away.
+    _parent = os.getenv("APEX_PARENT_PID", "").strip()
+    if _parent.isdigit():
+        from core.shutdown import watch_parent
+        watch_parent(int(_parent))
+
     if args.parse:
         parse_resume_cmd()
     elif args.pipeline:

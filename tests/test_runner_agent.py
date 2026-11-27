@@ -54,6 +54,20 @@ FORM = """<!doctype html><html><head><title>Apply</title></head><body>
 <button type=submit id=go>Submit application</button></form></body></html>"""
 
 
+class VersionTests(unittest.TestCase):
+    """browser-use 1.0 is a rewrite with a different API: the agent says so and the built-ins run."""
+
+    def test_a_1x_browser_use_is_turned_down_by_name(self):
+        with mock.patch.dict("sys.modules", {"browser_use": object()}), mock.patch.object(AG, "_bu_version", lambda: "1.0.9"):
+            why = AG.available()
+        self.assertIn("1.0.9", why)
+        self.assertIn("<1.0", why)
+
+    def test_a_0x_browser_use_is_fine(self):
+        with mock.patch.dict("sys.modules", {"browser_use": object()}), mock.patch.object(AG, "_bu_version", lambda: "0.13.14"):
+            self.assertIsNone(AG.available())
+
+
 class FormSite:
     """A job application page on 127.0.0.1 that records every POST (a submission)."""
 
