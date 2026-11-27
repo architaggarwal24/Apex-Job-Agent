@@ -48,23 +48,34 @@ and `msi\Apex_*_x64_en-US.msi`). The packaged engine is about 390 MB on disk and
 installer about 170 MB, mostly the Python runtime and the Playwright driver; both shrink
 as parts move to Rust.
 
+To build in "Apex account & sync" for a local build, set `APEX_CLOUD_URL` and
+`APEX_CLOUD_ANON_KEY` in the terminal before `npm run build` (they are compiled into the app;
+a fresh install has no `.env` to read them from).
+
 Pushing a version tag (`git tag v0.1.0 && git push --tags`) builds the same thing on GitHub
-(`.github/workflows/desktop-release.yml`) and attaches it to a draft release.
+(`.github/workflows/desktop-release.yml`), adds ApexRunner.exe, and attaches everything to a
+draft release.
 
 ## Before the first public release
 
+[docs/LAUNCH.md](../docs/LAUNCH.md) walks through all of it, in order.
+
+- **Releases repository.** Once the app repository is private, nobody else can download from
+  its releases. Create a public repository for releases, set the `RELEASES_REPO` variable and
+  a `RELEASES_TOKEN` secret, and the workflow publishes there.
 - **Updates.** Run `npx tauri signer generate -w apex-updater.key`, keep the private key
   safe, add it as the `TAURI_SIGNING_PRIVATE_KEY` secret (and its password as
-  `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`), and paste the public key into `plugins.updater.pubkey`
-  in `src-tauri/tauri.conf.json`. Set `plugins.updater.endpoints` to your repository's
-  `releases/latest/download/latest.json`. Until then, the update check finds nothing and stays quiet.
+  `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`), and the public key as the `TAURI_UPDATER_PUBKEY`
+  variable. The workflow sets the update address and key at build time; `tauri.conf.json`
+  keeps placeholders, so local builds find no updates.
 - **Code signing.** Unsigned installers make Windows SmartScreen warn people. Azure Trusted
   Signing is the low-cost route: create an account and certificate profile, then add to
   `bundle.windows` in `tauri.conf.json`:
   `"signCommand": "trusted-signing-cli -e <endpoint> -a <account> -c <profile> %1"`
   and the `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `AZURE_TENANT_ID` secrets in the workflow.
-- **Version.** Bump `version` in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and
-  `package.json` together.
+- **Version.** Bump `version` in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`,
+  `package.json` and `VERSION` in `core/config.py` together (a test checks they match), then tag
+  the same number.
 
 ## Files
 

@@ -1,11 +1,16 @@
 # .github/workflows/tests.yml
-# Runs the unit test suite and builds the web UI on every push and pull request.
+# Runs the unit tests and builds the web UI on pushes to main and on every pull request.
 name: Tests
 
 on:
   push:
-    branches: ["**"]
+    branches: [main]      # other branches are tested through their pull request, so nothing runs twice
   pull_request:
+
+# A newer push to the same branch or pull request cancels the run still going for the older one.
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -13,22 +18,37 @@ permissions:
 jobs:
   python:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.14"
           cache: pip
       - name: Install
+        run: pip install -r requirements.txt
+      - name: Playwright version
+        id: pw
+        run: echo "version=$(python -c 'import importlib.metadata as m; print(m.version("playwright"))')" >> "$GITHUB_OUTPUT"
+      - name: Cache Chromium
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      - name: Chromium
         run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-          python -m playwright install --with-deps chromium
-      - name: Unit tests
-        run: python -m unittest discover -s tests
+          if [ "${{ steps.pw-cache.outputs.cache-hit }}" = "true" ]; then
+            python -m playwright install-deps chromium      # system libraries only; the browser came from the cache
+          else
+            python -m playwright install --with-deps chromium
+          fi
+      - name: Unit tests (one process per core)
+        run: python tests/run.py
 
   frontend:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: frontend

@@ -14,7 +14,7 @@ its own licence. The full licence texts ship with each package (in `site-package
 | websockets | BSD-3-Clause | https://github.com/python-websockets/websockets |
 | openai (Python SDK) | Apache-2.0 | https://github.com/openai/openai-python |
 | anthropic (Python SDK) | Apache-2.0 | https://github.com/anthropics/anthropic-sdk-python |
-| google-generativeai | Apache-2.0 | https://github.com/google/generative-ai-python |
+| google-genai | Apache-2.0 | https://github.com/googleapis/python-genai |
 | Playwright for Python | Apache-2.0 | https://github.com/microsoft/playwright-python |
 | browser-use | MIT | https://github.com/browser-use/browser-use |
 | python-jobspy | MIT | https://github.com/speedyapply/JobSpy |

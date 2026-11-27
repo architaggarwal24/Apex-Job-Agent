@@ -64,6 +64,33 @@ class DesktopConfigTests(unittest.TestCase):
         caps = json.loads((ROOT / "desktop" / "src-tauri" / "capabilities" / "default.json").read_text(encoding="utf-8"))
         self.assertNotIn("remote", caps, "the engine's pages must not reach Tauri commands")
 
+    def test_a_fresh_install_knows_the_apex_account_project_without_a_env(self):
+        engine = (ROOT / "desktop" / "src-tauri" / "src" / "engine.rs").read_text(encoding="utf-8")
+        build = (ROOT / "desktop" / "src-tauri" / "build.rs").read_text(encoding="utf-8")
+        wf = (ROOT / ".github" / "workflows" / "desktop-release.yml").read_text(encoding="utf-8")
+        for name in ("APEX_CLOUD_URL", "APEX_CLOUD_ANON_KEY"):
+            self.assertIn(f'option_env!("{name}")', engine, "built in at compile time")
+            self.assertIn(f"cargo:rerun-if-env-changed={name}", build)
+            self.assertIn(f"{name}: ${{{{ vars.{name} }}}}", wf, "the release build gets it from a repository variable")
+
+    def test_one_version_everywhere(self):
+        from core.config import VERSION
+        src = ROOT / "desktop" / "src-tauri"
+        conf = json.loads((src / "tauri.conf.json").read_text(encoding="utf-8"))
+        pkg = json.loads((ROOT / "desktop" / "package.json").read_text(encoding="utf-8"))
+        cargo = (src / "Cargo.toml").read_text(encoding="utf-8")
+        self.assertEqual(conf["version"], VERSION, "tauri.conf.json")
+        self.assertEqual(pkg["version"], VERSION, "desktop/package.json")
+        self.assertIn(f'\nversion = "{VERSION}"\n', cargo.replace("\r\n", "\n"), "Cargo.toml")
+
+    def test_updates_come_from_the_public_releases_repository(self):
+        wf = (ROOT / ".github" / "workflows" / "desktop-release.yml").read_text(encoding="utf-8")
+        self.assertIn("RELEASES_REPO: ${{ vars.RELEASES_REPO || github.repository }}", wf)
+        self.assertIn('"https://github.com/$env:RELEASES_REPO/releases/latest/download/latest.json"', wf)
+        self.assertIn("--config ${{ github.workspace }}/desktop/src-tauri/tauri.release.conf.json", wf)
+        self.assertIn("owner: ${{ steps.rel.outputs.owner }}", wf)
+        self.assertIn("repo: ${{ steps.rel.outputs.name }}", wf)
+
 
 if __name__ == "__main__":
     unittest.main()

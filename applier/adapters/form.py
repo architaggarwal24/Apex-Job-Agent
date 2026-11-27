@@ -48,6 +48,9 @@ logger = logging.getLogger(__name__)
 
 PAUSE = (0.15, 0.4)                    # a short, human-ish gap between fields (tests set it to (0, 0))
 FILL_TIMEOUT_MS = 5000
+OPTION_WAIT_S = 2.5                    # how long a dropdown may take to load its options (dependent lists)
+_HAS_OPTION_JS = ("(el, v) => Array.from(el.options || []).some(o => "
+                  "o.value === v || o.label === v || o.label.trim() === v.trim() || o.text.trim() === v.trim())")
 YES = ("yes", "true", "1", "on", "checked", "y")
 
 # One round trip: the form's controls, labelled. Returns {found, controls}.
@@ -365,6 +368,18 @@ class FormAdapter(Adapter):
 
     @staticmethod
     def _fill_select(loc, f, value: str) -> bool:
+        # An answer that is not one of the options fails at once, not after two 5 s timeouts
+        # (options that arrive a moment later, as in a country -> state list, are waited for).
+        deadline = time.monotonic() + OPTION_WAIT_S
+        while True:
+            try:
+                if loc.evaluate(_HAS_OPTION_JS, value):
+                    break
+            except Exception:
+                return False
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.1)
         for attempt in (lambda: loc.select_option(label=value, timeout=FILL_TIMEOUT_MS),
                         lambda: loc.select_option(value=value, timeout=FILL_TIMEOUT_MS)):
             try:

@@ -409,6 +409,20 @@ class GreenhouseAdapterTests(BrowserCase):
         filled, failed = self.adapter.fill(self.page, [sponsor], self.resume)
         self.assertEqual(([f.field_key for f in filled], [f.field_key for f in failed]), ([], ["require_sponsorship"]))
 
+    def test_options_that_load_a_moment_later_are_waited_for(self):
+        fields, _ = self.prepared(self.adapter)
+        sponsor = self.by_key(fields)["require_sponsorship"]
+        sponsor.db_value = "No"
+        self.page.evaluate("""() => {
+            const s = document.getElementById('question_30006');
+            const no = s.querySelector('option[value="0"]');
+            no.remove();
+            setTimeout(() => s.appendChild(no), 600);
+        }""")
+        filled, failed = self.adapter.fill(self.page, [sponsor], self.resume)
+        self.assertEqual(([f.field_key for f in filled], failed), (["require_sponsorship"], []))
+        self.assertEqual(self.page.evaluate("document.getElementById('question_30006').value"), "0")
+
     def test_dry_run_finds_the_button_and_does_not_click_it(self):
         self.assertTrue(self.adapter.submit(self.page, dry_run=True))
         self.assertFalse(self.page.evaluate("window.__submitted"))

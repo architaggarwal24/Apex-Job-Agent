@@ -135,18 +135,29 @@ def _call_anthropic(messages, system, max_tokens, temperature, s) -> str:
     return r.content[0].text
 
 
+def _gemini_client(api_key: str, timeout_s: float | None = None):
+    """A google-genai client (the current Gemini SDK). Each client carries its own key -
+    nothing process-wide - so a throwaway client for testing can't touch the live one."""
+    from google import genai
+    from google.genai import types
+    http = types.HttpOptions(timeout=int(timeout_s * 1000)) if timeout_s else None
+    return genai.Client(api_key=api_key, http_options=http)
+
+
+def _gemini_contents(messages) -> list[dict]:
+    return [{"role": "user" if m["role"] == "user" else "model", "parts": [{"text": m["content"]}]}
+            for m in messages]
+
+
 def _call_gemini(messages, system, max_tokens, temperature, s) -> str:
     global _gemini_model
+    from google.genai import types
     if _gemini_model is None:
-        import google.generativeai as genai
-        genai.configure(api_key=s["api_key"])
-        _gemini_model = genai.GenerativeModel(s["model"])
-    parts = ([f"[System]\n{system}\n\n"] if system else [])
-    for m in messages:
-        parts.append(f"[{'User' if m['role']=='user' else 'Assistant'}]\n{m['content']}")
-    r = _gemini_model.generate_content(
-        "\n\n".join(parts),
-        generation_config={"max_output_tokens": max_tokens, "temperature": temperature})
+        _gemini_model = _gemini_client(s["api_key"])
+    r = _gemini_model.models.generate_content(
+        model=s["model"], contents=_gemini_contents(messages),
+        config=types.GenerateContentConfig(system_instruction=system or None,
+                                           max_output_tokens=max_tokens, temperature=temperature))
     return r.text or ""
 
 
@@ -177,11 +188,13 @@ def friendly_llm_error(exc: Exception, cfg: dict) -> str:
     Anthropic and Gemini SDKs without importing any of them."""
     name   = type(exc).__name__
     status = getattr(exc, "status_code", None)
+    if status is None and isinstance(getattr(exc, "code", None), int):
+        status = exc.code                                    # google-genai's APIError
     raw    = str(getattr(exc, "message", None) or exc)
     detail = _redact(raw, cfg.get("api_key", ""))[:300]
     base, model = cfg.get("base_url") or "the provider", cfg.get("model") or "(none)"
 
-    if name in ("AuthenticationError", "Unauthenticated") or status == 401:
+    if name in ("AuthenticationError", "Unauthenticated") or status == 401 or "api key not valid" in raw.lower():
         return "The provider rejected the API key (401). Check that it's correct, active and for this provider."
     if name == "PermissionDeniedError" or status == 403:
         return f"Access denied (403) — the key may not have permission for model '{model}'. {detail}"
@@ -229,11 +242,10 @@ def test_connection(cfg: dict) -> dict:
             r = c.messages.create(model=cfg["model"], max_tokens=256, messages=prompt)
             text = r.content[0].text if r.content else ""
         elif cfg["type"] == "gemini":
-            import google.generativeai as genai
-            genai.configure(api_key=cfg["api_key"])
-            r = genai.GenerativeModel(cfg["model"]).generate_content(
-                prompt[0]["content"], generation_config={"max_output_tokens": 256},
-                request_options={"timeout": TEST_TIMEOUT})
+            from google.genai import types
+            r = _gemini_client(cfg["api_key"], TEST_TIMEOUT).models.generate_content(
+                model=cfg["model"], contents=_gemini_contents(prompt),
+                config=types.GenerateContentConfig(max_output_tokens=256))
             text = r.text or ""
         else:
             r = _openai_client_for(cfg).chat.completions.create(
@@ -241,9 +253,6 @@ def test_connection(cfg: dict) -> dict:
             text = r.choices[0].message.content or ""
     except Exception as e:
         raise LLMTestError(friendly_llm_error(e, cfg)) from e
-    finally:
-        if cfg.get("type") == "gemini":
-            reset_clients()        # genai.configure() is process-global — don't leave the test key behind
 
     text = text.strip()
     note = "" if text else ("Connected, but the model returned an empty reply — common with reasoning "
@@ -263,19 +272,15 @@ def list_models(cfg: dict) -> list[str]:
                                    "run: pip install -U anthropic")
             ids = [m.id for m in c.models.list(limit=100)]
         elif cfg["type"] == "gemini":
-            import google.generativeai as genai
-            genai.configure(api_key=cfg["api_key"])
-            ids = [m.name.removeprefix("models/") for m in genai.list_models()
-                   if "generateContent" in getattr(m, "supported_generation_methods", [])]
+            ids = [(m.name or "").removeprefix("models/")
+                   for m in _gemini_client(cfg["api_key"], LIST_TIMEOUT).models.list()
+                   if "generateContent" in (getattr(m, "supported_actions", None) or [])]
         else:
             ids = [m.id for m in _openai_client_for(cfg).models.list()]
     except LLMTestError:
         raise
     except Exception as e:
         raise LLMTestError(friendly_llm_error(e, cfg)) from e
-    finally:
-        if cfg.get("type") == "gemini":
-            reset_clients()
     return sorted({i for i in ids if isinstance(i, str) and i})[:500]
 
 

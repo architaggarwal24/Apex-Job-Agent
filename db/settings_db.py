@@ -240,6 +240,7 @@ class SettingsDB:
     _instance = None
 
     def __init__(self, path: Path | None = None):
+        self._default = path is None
         self.path = path or (cfg.DATA_DIR / "settings.db")
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._init_schema()
@@ -247,10 +248,12 @@ class SettingsDB:
 
     @classmethod
     def get(cls) -> "SettingsDB":
-        """Singleton — reuse one instance per process."""
-        if cls._instance is None:
-            cls._instance = cls()
-        return cls._instance
+        """Singleton — reuse one instance per process. The default one follows cfg.DATA_DIR,
+        which only ever moves in tests (each test's own temp folder)."""
+        inst = cls._instance
+        if inst is None or (getattr(inst, "_default", False) and inst.path != cfg.DATA_DIR / "settings.db"):
+            cls._instance = inst = cls()
+        return inst
 
     @contextmanager
     def _conn(self):

@@ -7,6 +7,10 @@ import os
 from pathlib import Path
 from dotenv import load_dotenv
 
+# Apex's version. The desktop app carries the same number (desktop/src-tauri/tauri.conf.json,
+# Cargo.toml, desktop/package.json; tests/test_desktop.py keeps them in step) and so does the tag.
+VERSION = "0.1.0"
+
 ROOT = Path(__file__).resolve().parent.parent      # the code (and the built UI)
 # Where YOUR files live: databases, logs, the resume, .env. The project folder when
 # you run from source; the desktop app sets APEX_HOME to the per-user app-data folder

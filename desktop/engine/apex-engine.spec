@@ -24,7 +24,8 @@ for pkg in ("applier", "core", "db", "intelligence", "scraper", "server", "track
     hiddenimports += collect_submodules(pkg)
 
 # Third-party packages that load parts of themselves dynamically or ship data files.
-for pkg in ("uvicorn", "jobspy", "pdfplumber", "pdfminer", "playwright", "certifi", "tzdata", "apscheduler"):
+for pkg in ("uvicorn", "jobspy", "pdfplumber", "pdfminer", "playwright", "certifi", "tzdata", "apscheduler",
+            "google.genai"):
     try:
         d, b, h = collect_all(pkg)
         datas += d
@@ -42,7 +43,7 @@ a = Analysis(
     excludes=["tests", "tkinter", "matplotlib", "IPython", "notebook", "browser_use"],
     noarchive=False,
 )
-# google-generativeai pulls in googleapiclient, whose ~100 MB of discovery JSON Apex never reads.
+# If googleapiclient gets pulled in, leave out its ~100 MB of discovery JSON: Apex never reads it.
 a.datas = [d for d in a.datas if not d[0].replace("\\", "/").startswith("googleapiclient/discovery_cache/documents")]
 pyz = PYZ(a.pure)
 exe = EXE(

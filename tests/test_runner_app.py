@@ -108,21 +108,26 @@ class BuildTests(unittest.TestCase):
         self.assertIn('name="ApexRunner", console=True', spec)
         compile(spec, "ApexRunner.spec", "exec")
 
-    def test_the_workflow_builds_it_on_windows_and_attaches_it_to_releases(self):
+    def test_the_workflow_builds_it_on_windows_by_hand(self):
         wf = (ROOT / ".github" / "workflows" / "runner-exe.yml").read_text(encoding="utf-8")
         self.assertIn("runs-on: windows-latest", wf)
         self.assertIn("pyinstaller --noconfirm runner/ApexRunner.spec", wf)
-        self.assertIn("tags: [\"v*\"]", wf)
-        self.assertIn("files: dist/ApexRunner.exe", wf)
         self.assertIn("pip install -r requirements.txt pyinstaller", wf)
+        self.assertNotIn("tags:", wf, "tagged releases build it in desktop-release.yml, onto the same release")
+
+    def test_a_tagged_release_attaches_it_next_to_the_installers(self):
+        wf = (ROOT / ".github" / "workflows" / "desktop-release.yml").read_text(encoding="utf-8")
+        self.assertIn("pyinstaller --noconfirm runner/ApexRunner.spec", wf)
+        self.assertIn('gh release upload "${{ github.ref_name }}" dist/ApexRunner.exe --repo $env:RELEASES_REPO', wf)
         try:
             import yaml
         except ImportError:
             return
-        doc = yaml.safe_load(wf)
-        self.assertEqual(list(doc["jobs"]), ["windows"])
-        names = [s.get("name") or s.get("uses") for s in doc["jobs"]["windows"]["steps"]]
-        self.assertEqual(names[-1], "Attach to the release")
+        steps = yaml.safe_load(wf)["jobs"]["windows"]["steps"]
+        names = [s.get("name") or s.get("uses") for s in steps]
+        self.assertLess(names.index("Build, and publish a draft release"),
+                        names.index("Attach ApexRunner.exe to the same draft release"),
+                        "the draft release exists before the exe is attached to it")
 
 
 if __name__ == "__main__":

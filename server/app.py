@@ -96,7 +96,8 @@ def _install_auth_gate(app: FastAPI, ui_dir: Path | None) -> None:
 
 
 def create_app(ui_dir: Path | None = DEFAULT_UI_DIR) -> FastAPI:
-    app = FastAPI(title="Apex Job Agent", version="3.0.0")
+    from core.config import VERSION
+    app = FastAPI(title="Apex Job Agent", version=VERSION)
 
     # Screenshots of filled-in forms are personal data: served by a route that checks
     # the job is the caller's (server/routes/apply.py), never by a plain static mount.

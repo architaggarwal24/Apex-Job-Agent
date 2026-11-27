@@ -37,6 +37,17 @@ impl Engine {
             .env("PYTHONUNBUFFERED", "1")
             .env("PYTHONIOENCODING", "utf-8")
             .stdin(Stdio::null());
+        // Your Apex account (Supabase): the project URL and its public anon key are built in
+        // when APEX_CLOUD_URL / APEX_CLOUD_ANON_KEY are set at build time (the release workflow
+        // sets them), because a fresh install has no .env to read them from.
+        for (name, value) in [
+            ("APEX_CLOUD_URL", option_env!("APEX_CLOUD_URL")),
+            ("APEX_CLOUD_ANON_KEY", option_env!("APEX_CLOUD_ANON_KEY")),
+        ] {
+            if let Some(v) = value.map(str::trim).filter(|v| !v.is_empty()) {
+                cmd.env(name, v);
+            }
+        }
         // The engine keeps its own dated log in <home>/logs; this file only catches
         // what it prints before logging starts (an import error, a crash).
         if let Ok(out) = File::create(logs.join("engine-console.log")) {

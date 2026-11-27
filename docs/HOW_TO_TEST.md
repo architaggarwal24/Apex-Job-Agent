@@ -27,10 +27,10 @@ cd frontend && npm install && npm run build && cd ..
 ### 0.2 Automated suite (run first, run last)
 
 ```bash
-python -m unittest discover -s tests -v
+python tests/run.py
 ```
 
-- [ ] Everything passes. Some tests are skipped on purpose: HTTP tests without `fastapi`/`httpx`, UI/theme tests without Node, SIGINT tests on Windows.
+- [ ] Everything passes (`python -m unittest discover -s tests -v` runs the same tests in one process). Some tests are skipped on purpose: HTTP tests without `fastapi`/`httpx`, UI/theme tests without Node, SIGINT tests on Windows.
 - [ ] Single module example: `python -m unittest tests.test_lifecycle -v`.
 - [ ] Note that about 76 tests make live model calls; set a provider key in `.env` first or expect those to take longer/fail without one.
 

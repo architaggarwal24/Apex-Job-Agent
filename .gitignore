@@ -64,6 +64,7 @@ next-env.d.ts
 desktop/src-tauri/target/
 desktop/src-tauri/gen/
 desktop/src-tauri/engine/*
+desktop/src-tauri/tauri.release.conf.json
 !desktop/src-tauri/engine/README.txt
 
 # ── Hosting / tooling state ──────────────────────────────────

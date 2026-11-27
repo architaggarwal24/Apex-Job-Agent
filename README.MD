@@ -1,7 +1,7 @@
 # Apex Job Agent
 
 [![License: Proprietary](https://img.shields.io/badge/license-proprietary-lightgrey.svg)](LICENSE)
-![Python](https://img.shields.io/badge/python-3.11%2B-blue)
+![Python](https://img.shields.io/badge/python-3.14-blue)
 ![Node](https://img.shields.io/badge/node-%E2%89%A520.9-green)
 
 A self-hosted job-search copilot. Apex finds jobs, scores them against your profile, prepares a tailored
@@ -99,7 +99,7 @@ scrape ─▶ score ─▶ you approve ─▶ queue worker prepares it ─▶ re
 
 ## Requirements
 
-- **Python 3.11 or newer** (developed and tested on 3.12; the browser agent needs 3.11+)
+- **Python 3.14** (CI, the release builds and the desktop engine all use it; 3.11 to 3.13 also work)
 - **Node.js 20.9+**, only to build the web UI once (it is not needed at runtime)
 - **Opera** (a Chromium-based browser). The agent drives your real, already-logged-in Opera profile, which is why
   no job-site passwords are ever stored. The example paths in `.env.example` are for Windows; on other systems
@@ -247,10 +247,15 @@ apex_agent/
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests -v
+python tests/run.py            # the whole suite, one process per CPU core (what CI runs)
+python tests/run.py --fast     # without the real-browser tests, about a minute
+python -m unittest tests.test_lifecycle -v      # one file
 ```
 
-The suite is plain `unittest` (about 1,700 tests) and uses real throwaway SQLite files rather than mocks. The
+To run the quick tests before every push, turn on the hook once per clone:
+`git config core.hooksPath .githooks` (skip it for one push with `git push --no-verify`).
+
+The suite is plain `unittest` (about 1,800 tests) and uses real throwaway SQLite files rather than mocks. The
 HTTP-layer tests (auth gate, routes, WebSocket) need FastAPI and skip themselves without it, so run
 `pip install -r requirements.txt` first. If one of those fails, believe the test first.
 

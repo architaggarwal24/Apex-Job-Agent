@@ -12,15 +12,18 @@ sign in.
     sync()                      push the profile summary and the applications list now
 
 WHAT IS SENT (and nothing else):
-  * your profile: contact, location, professional and education fields
-    (NOT the "identity" fields - work authorization, sponsorship, veteran, disability,
-    ethnicity - and nothing from the answer bank)
+  * a profile summary: name, email, phone, profile links, city / state / country, current
+    role, years of experience, and highest degree, field, university and graduation year
+    (SYNCED_PROFILE_FIELDS - an allowlist, so a new profile field stays on the computer
+    unless it is added here and to the privacy policy)
   * each application: title, company, location, source, stage, AI score, when it was
     found / applied / last moved
   * this computer's name and Apex version, so the dashboard can say where it came from
 
 NEVER SENT: API keys, job-site cookies or sessions, resumes, screenshots, form
-answers, cover letters, notes, the answer bank, passwords.
+answers, cover letters, notes, the answer bank, passwords, and these profile fields:
+date of birth, gender, nationality, salary and notice period, marks and scores, and the
+identity answers (work authorization, sponsorship, veteran, disability, ethnicity).
 
 The website is a Supabase project. Its URL and public (anon) key come from
 APEX_CLOUD_URL / APEX_CLOUD_ANON_KEY; row-level security on every table means a
@@ -39,18 +42,27 @@ from datetime import datetime, timezone
 
 import httpx
 
+from core.config import VERSION as APP_VERSION
+
 logger = logging.getLogger(__name__)
 
 TIMEOUT = 20.0
-APP_VERSION = "3.0.0"
 
 # Settings keys (db/settings_db.py encrypts *_token).
 K_EMAIL, K_REFRESH, K_LAST, K_DEVICE = "cloud_email", "cloud_refresh_token", "cloud_last_sync", "cloud_device_id"
 
-# Profile categories that never leave the computer.
-PRIVATE_CATEGORIES = {"identity", "meta", "search"}
+# The only profile fields that leave the computer (the privacy policy lists the same ones).
+SYNCED_PROFILE_FIELDS = (
+    "full_name", "first_name", "last_name", "email", "phone",
+    "linkedin_url", "github_url", "portfolio_url",
+    "location_city", "location_state", "location_country",
+    "current_role", "experience_years",
+    "highest_degree", "degree_field", "university_name", "graduation_year",
+)
 APPLICATION_FIELDS = ("title", "company", "location", "source", "stage", "ai_score",
                       "found_at", "applied_at", "stage_entered_at")
+# The website's column limits (site/supabase/migrations): one value over them would fail the whole batch.
+TEXT_LIMITS = {"title": 300, "company": 200, "location": 200, "source": 40, "stage": 40}
 
 
 class CloudError(Exception):
@@ -135,13 +147,11 @@ class CloudClient:
 # ── what is sent ─────────────────────────────────────────────────────
 
 def profile_payload(profile_db) -> dict:
-    """{field: value} for the categories that may leave the computer."""
+    """{field: value} for the allowlisted fields that have a value."""
     out = {}
-    for category, fields in profile_db.get_by_category().items():
-        if category in PRIVATE_CATEGORIES:
-            continue
+    for fields in profile_db.get_by_category().values():
         for f in fields:
-            if f.get("value") not in (None, ""):
+            if f.get("key") in SYNCED_PROFILE_FIELDS and f.get("value") not in (None, ""):
                 out[f["key"]] = str(f["value"])[:2000]
     return out
 
@@ -158,7 +168,10 @@ def application_rows(jobs: list[dict], user_id: str, device_id: str, synced_at: 
         row = {k: j.get(k) for k in APPLICATION_FIELDS}
         for k in ("found_at", "applied_at", "stage_entered_at"):
             row[k] = (row[k] or None)
-        row["ai_score"] = row["ai_score"] if isinstance(row["ai_score"], int) else None
+        for k, limit in TEXT_LIMITS.items():
+            row[k] = str(row[k])[:limit] if row[k] is not None else None
+        score = row["ai_score"]
+        row["ai_score"] = score if isinstance(score, int) and not isinstance(score, bool) and 0 <= score <= 100 else None
         row.update(user_id=user_id, device_id=device_id, job_key=job_key(j["job_id"]), synced_at=synced_at)
         rows.append(row)
     return rows

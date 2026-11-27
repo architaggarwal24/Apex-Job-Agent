@@ -63,12 +63,13 @@ export default function CloudSection({ owner }) {
           <summary className="m" style={{ cursor: 'pointer' }}>What is sent, and what never is</summary>
           <div className="grid2" style={{ marginTop: 'var(--sp2)' }}>
             <div><b>Sent when you sync</b>
-              <ul className="pn-list m"><li>Profile: contact, location, work and education fields</li>
+              <ul className="pn-list m"><li>Profile summary: name, email, phone, profile links, city and country, current role, experience, and your highest degree</li>
                 <li>Each application: title, company, place, source, stage, AI score and its dates</li>
                 <li>This computer's name and Apex version</li></ul></div>
             <div><b>Never sent</b>
               <ul className="pn-list m"><li>API keys, passwords, job-site logins and cookies</li>
                 <li>Resumes, screenshots, cover letters, notes and form answers</li>
+                <li>Date of birth, gender, nationality, salary, notice period, marks and scores</li>
                 <li>Work authorization, sponsorship, veteran, disability and ethnicity answers</li></ul></div>
           </div>
         </details>)}

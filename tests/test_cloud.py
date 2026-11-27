@@ -124,6 +124,24 @@ class CloudSyncTests(unittest.TestCase):
             CloudClient("", "")
 
 
+class ApplicationRowTests(unittest.TestCase):
+    def test_values_fit_the_website_columns_so_one_odd_job_cannot_fail_the_whole_sync(self):
+        from core.cloud import TEXT_LIMITS, application_rows
+        job = {"job_id": "j1", "title": "T" * 900, "company": "C" * 900, "location": "L" * 900,
+               "source": "S" * 99, "stage": "applied", "ai_score": 87, "found_at": "", "applied_at": None}
+        row = application_rows([job], "u", "d", "2026-11-28T00:00:00+00:00")[0]
+        for k, limit in TEXT_LIMITS.items():
+            self.assertLessEqual(len(row[k]), limit, k)
+        self.assertEqual((row["ai_score"], row["found_at"], row["location"][:3]), (87, None, "LLL"))
+
+    def test_a_score_outside_0_to_100_is_left_out_not_sent(self):
+        from core.cloud import application_rows
+        for bad in (-1, 101, True, 55.5, "80"):
+            row = application_rows([{"job_id": "j", "ai_score": bad}], "u", "d")[0]
+            self.assertIsNone(row["ai_score"], repr(bad))
+        self.assertIsNone(application_rows([{"job_id": "j"}], "u", "d")[0]["title"])
+
+
 class ProfilePayloadTests(unittest.TestCase):
     def test_private_categories_are_dropped(self):
         fake = mock.Mock()
@@ -131,6 +149,31 @@ class ProfilePayloadTests(unittest.TestCase):
             "personal": [{"key": "email", "value": "a@b.c"}], "identity": [{"key": "ethnicity", "value": "x"}],
             "meta": [{"key": "resume_summary", "value": "y"}], "search": [{"key": "search_positions", "value": "[]"}]}
         self.assertEqual(profile_payload(fake), {"email": "a@b.c"})
+
+    def test_only_the_summary_the_privacy_policy_lists_is_sent(self):
+        """The real profile, every field filled: sensitive and unused fields stay on the computer."""
+        import tempfile
+        from db.profile_db import ProfileDB
+        with tempfile.TemporaryDirectory() as d:
+            db = ProfileDB(path=Path(d) / "profile.db")
+            for fields in db.get_by_category().values():
+                for f in fields:
+                    db.set(f["key"], "2000" if f["key"].endswith(("_year", "_years")) else "x")
+            sent = profile_payload(db)
+        from core.cloud import SYNCED_PROFILE_FIELDS
+        self.assertEqual(set(sent), set(SYNCED_PROFILE_FIELDS))
+        for never in ("date_of_birth", "gender", "nationality", "current_ctc_lpa", "expected_ctc_lpa",
+                      "salary_expectation", "cover_letter", "tenth_score", "graduation_score", "ethnicity",
+                      "require_sponsorship", "disability_status", "resume_summary"):
+            self.assertNotIn(never, sent)
+        root = Path(__file__).resolve().parent.parent
+        for policy in (root / "site" / "src" / "app" / "privacy" / "page.jsx",       # the website, when it is checked
+                       root.parent / "site" / "src" / "app" / "privacy" / "page.jsx"):  # out inside or beside the app
+            if not policy.exists():
+                continue
+            text = policy.read_text(encoding="utf-8").lower()
+            for words in ("date of birth", "gender", "salary", "cover letters"):
+                self.assertIn(words, text, f"the privacy policy says {words} are never synced")
 
 
 try:

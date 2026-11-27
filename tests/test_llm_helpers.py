@@ -130,5 +130,78 @@ class ListModelsTests(unittest.TestCase):
             self.assertEqual(len(llm.list_models(CFG)), 500)
 
 
+class GeminiTests(unittest.TestCase):
+    """Gemini goes through google-genai (google-generativeai is retired and blocks Python 3.14)."""
+    GCFG = {"type": "gemini", "provider": "gemini", "api_key": "AIzaSy_supersecret_123",
+            "base_url": None, "model": "gemini-3-flash-preview"}
+
+    def setUp(self):
+        llm.reset_clients()
+        self.addCleanup(llm.reset_clients)
+        self.calls = []
+
+    def fake_client(self, text="OK", models=()):
+        def generate_content(**kw):
+            self.calls.append(kw)
+            return SimpleNamespace(text=text)
+        return SimpleNamespace(models=SimpleNamespace(generate_content=generate_content, list=lambda: list(models)))
+
+    def test_a_conversation_keeps_its_roles_and_the_system_prompt_goes_in_the_config(self):
+        made = []
+        def client(key, timeout=None):
+            made.append((key, timeout))
+            return self.fake_client("hi")
+        with mock.patch.object(llm, "_gemini_client", client):
+            out = llm._call_gemini([{"role": "user", "content": "a"}, {"role": "assistant", "content": "b"}],
+                                   "be brief", 50, 0.2, self.GCFG)
+            llm._call_gemini([{"role": "user", "content": "c"}], "", 50, 0.2, self.GCFG)
+        self.assertEqual(out, "hi")
+        self.assertEqual(len(made), 1, "the live client is built once and reused")
+        call = self.calls[0]
+        self.assertEqual(call["model"], "gemini-3-flash-preview")
+        self.assertEqual([c["role"] for c in call["contents"]], ["user", "model"])
+        self.assertEqual(call["config"].system_instruction, "be brief")
+        self.assertEqual(call["config"].max_output_tokens, 50)
+        self.assertIsNone(self.calls[1]["config"].system_instruction)
+
+    def test_a_connection_test_uses_a_throwaway_client_with_a_timeout(self):
+        made = []
+        def client(key, timeout=None):
+            made.append((key, timeout))
+            return self.fake_client("OK")
+        with mock.patch.object(llm, "_gemini_client", client):
+            r = llm.test_connection(self.GCFG)
+        self.assertEqual(r["response"], "OK")
+        self.assertEqual(made, [("AIzaSy_supersecret_123", llm.TEST_TIMEOUT)])
+        self.assertIsNone(llm._gemini_model, "testing never replaces the live client")
+
+    def test_only_models_that_can_generate_text_are_listed(self):
+        models = [SimpleNamespace(name="models/gemini-3-flash-preview", supported_actions=["generateContent", "countTokens"]),
+                  SimpleNamespace(name="models/text-embedding-004", supported_actions=["embedContent"]),
+                  SimpleNamespace(name="models/odd", supported_actions=None)]
+        with mock.patch.object(llm, "_gemini_client", lambda key, timeout=None: self.fake_client(models=models)):
+            self.assertEqual(llm.list_models(self.GCFG), ["gemini-3-flash-preview"])
+
+    def test_google_errors_are_translated(self):
+        try:
+            from google.genai import errors
+        except ImportError:
+            self.skipTest("google-genai not installed")
+        bad_key = errors.ClientError(400, {"error": {"code": 400, "status": "INVALID_ARGUMENT",
+                                                     "message": "API key not valid. Please pass a valid API key."}})
+        self.assertIn("rejected the API key", friendly_llm_error(bad_key, self.GCFG))
+        missing = errors.ClientError(404, {"error": {"code": 404, "status": "NOT_FOUND", "message": "models/x is not found"}})
+        self.assertIn("404", friendly_llm_error(missing, self.GCFG))
+
+    def test_the_real_client_carries_the_key_and_timeout_in_milliseconds(self):
+        try:
+            import google.genai  # noqa: F401
+        except ImportError:
+            self.skipTest("google-genai not installed")
+        c = llm._gemini_client("AIzaSy_supersecret_123", 25)
+        self.assertEqual(c._api_client.api_key, "AIzaSy_supersecret_123")
+        self.assertEqual(c._api_client._http_options.timeout, 25000)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

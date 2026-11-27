@@ -1,0 +1,13 @@
+#!/bin/sh
+# .githooks/pre-push - runs the quick tests before every push; the browser tests run in CI.
+#   Turn it on once per clone:   git config core.hooksPath .githooks
+#   Skip it for one push:        git push --no-verify
+if [ -x .venv/Scripts/python.exe ]; then PY=.venv/Scripts/python.exe     # Windows venv
+elif [ -x .venv/bin/python ]; then PY=.venv/bin/python                    # macOS / Linux venv
+else PY=python; fi
+
+echo "pre-push: running the quick tests ($PY tests/run.py --fast)..."
+if ! "$PY" tests/run.py --fast; then
+    echo "pre-push: tests failed, so nothing was pushed. Fix them, or push with --no-verify."
+    exit 1
+fi
