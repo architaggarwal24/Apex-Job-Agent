@@ -1,21 +1,26 @@
-MIT License
+Apex Job Agent - Proprietary Software Licence
 
-Copyright (c) 2026 Archit Aggarwal
+Copyright (c) 2026 Archit Aggarwal. All rights reserved.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+This software, including its source code, object code, documentation and
+related files (the "Software"), is proprietary and confidential.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+No licence is granted to copy, modify, merge, publish, distribute,
+sublicense, sell, reverse engineer, decompile or disassemble the Software,
+in whole or in part, except as expressly permitted in a separate written
+agreement with the copyright holder or by the End User Licence Agreement
+published with the official distribution of the Software.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+The Software is provided "as is", without warranty of any kind, express or
+implied, including but not limited to the warranties of merchantability,
+fitness for a particular purpose and non-infringement. In no event shall the
+copyright holder be liable for any claim, damages or other liability, whether
+in an action of contract, tort or otherwise, arising from, out of or in
+connection with the Software or the use of or other dealings in the Software.
+
+Earlier public versions of this project were released under the MIT licence.
+Copies obtained under those terms remain governed by them; this notice applies
+to all later versions.
+
+Third-party components bundled with or used by the Software remain under their
+own licences. See THIRD_PARTY_NOTICES.md.

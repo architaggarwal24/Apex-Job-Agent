@@ -86,7 +86,8 @@ class ServerExecutor(Executor):
                                             emit=orch._emit_fn(emit), **answers)
                 elif kind == "submit":
                     result = orch._run_pass("run_submit", page, profile, corrections=params.get("corrections"),
-                                            emit=orch._emit_fn(emit), dry_run=params.get("dry_run", False), **answers)
+                                            emit=orch._emit_fn(emit), dry_run=params.get("dry_run", False),
+                                            approved=params.get("approved"), **answers)
                 else:
                     raise ValueError(f"unknown pass kind {kind!r}")
                 return Outcome(result=result)

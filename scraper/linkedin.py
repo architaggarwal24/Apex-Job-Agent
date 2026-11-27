@@ -12,11 +12,9 @@ This means you log in once in the browser, and every subsequent
 run reuses your session automatically.
 """
 
-import json
 import logging
 import random
 import time
-from pathlib import Path
 from urllib.parse import urlencode
 
 from core.config  import cfg

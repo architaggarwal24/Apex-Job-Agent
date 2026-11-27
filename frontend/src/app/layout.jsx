@@ -1,7 +1,7 @@
 // frontend/src/app/layout.jsx
-import '@fontsource-variable/inter-tight'
-import '@fontsource-variable/jetbrains-mono'
-import '@fontsource-variable/bricolage-grotesque'
+import '@fontsource-variable/inter'
+import '@fontsource-variable/archivo'
+import '@fontsource-variable/geist-mono'
 import './globals.css'
 import AppShell from '@/components/layout/AppShell'
 import { INIT_SCRIPT } from '@/lib/prefs'

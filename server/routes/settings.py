@@ -6,18 +6,19 @@ import asyncio
 import json
 import logging
 import time
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from applier import apply_mode, executors
+from applier import apply_mode, browser_choice, executors
+from core import agent_llm
 from scraper import apify_source, engines
 from scraper import sources as job_sources
-from core.auth import require_owner
+from core.auth import OWNER_USER_ID, get_current_user_id, require_owner
 from core.urlcheck import validate_base_url
 from db import hunt
 from db.settings_db import (
-    DEFAULT_PROVIDER, SettingsDB, PROVIDERS, is_secret_key, looks_like_placeholder, normalize_model_id,
+    DEFAULT_PROVIDER, SettingsDB, is_secret_key, looks_like_placeholder, normalize_model_id,
 )
 
 logger = logging.getLogger(__name__)
@@ -27,12 +28,22 @@ router = APIRouter()
 # GET /settings is the Next.js app's page now — see server/static_shell.py.
 
 
+# Settings only the owner may read: private notification addresses and every secret.
+_OWNER_READ_PREFIXES = ("notify_",)
+
+
+def _owner_only_key(key: str) -> bool:
+    return is_secret_key(key) or key.startswith(_OWNER_READ_PREFIXES)
+
+
 @router.get("/api/settings")
-async def get_settings():
+async def get_settings(uid: int = Depends(get_current_user_id)):
     db   = SettingsDB.get()
     data = db.read_all()
     masked = {}
     for k, v in data.items():
+        if uid != OWNER_USER_ID and _owner_only_key(k):
+            continue
         if is_secret_key(k) and v:
             masked[k] = "••••••••" + v[-4:] if len(v) > 4 else "••••"
         else:
@@ -49,7 +60,7 @@ async def get_providers():
 
 
 @router.get("/api/settings/raw/{key}")
-async def get_setting_raw(key: str):
+async def get_setting_raw(key: str, uid: int = Depends(get_current_user_id)):
     """
     SECURITY: This endpoint intentionally does NOT return API key values,
     even unmasked-key names won't be returned in plaintext. It previously
@@ -59,6 +70,8 @@ async def get_setting_raw(key: str):
     """
     if is_secret_key(key):
         raise HTTPException(403, "API key values cannot be read back via this endpoint")
+    if uid != OWNER_USER_ID and _owner_only_key(key):
+        raise HTTPException(403, "Only the owner can read this setting")
     val = SettingsDB.get().read(key, "")
     return JSONResponse({"key": key, "value": val})
 
@@ -68,7 +81,8 @@ async def get_setting_raw(key: str):
 # bypass the SSRF check).
 _MANAGED_KEYS = ("custom_providers", "queue_paused")      # the latter: /api/queue/pause|resume
 _MANAGED_PREFIXES = ("extra_models_", "notify_",          # notify_: /api/notifications/settings
-                     "setup_")                            # setup_: recorded by the server (core/checklist.py)
+                     "setup_",                            # setup_: recorded by the server (core/checklist.py)
+                     "agent_test_")                       # agent_test_: Test agent's result (/api/settings/agent-model/test)
 
 
 @router.post("/api/settings")
@@ -109,6 +123,16 @@ async def save_settings(data: dict, _owner: int = Depends(require_owner)):
         if key == "executor":
             try:
                 value = executors.clean_mode(value)
+            except ValueError as e:
+                raise HTTPException(400, str(e))
+        if key == browser_choice.CHOICE_KEY:
+            try:
+                value = browser_choice.clean_choice(value)
+            except ValueError as e:
+                raise HTTPException(400, str(e))
+        if key == browser_choice.PATH_KEY:
+            try:
+                value = browser_choice.clean_path(value)
             except ValueError as e:
                 raise HTTPException(400, str(e))
         if key == "apply_mode_overrides":
@@ -163,6 +187,23 @@ async def save_settings(data: dict, _owner: int = Depends(require_owner)):
                 raise HTTPException(400, "company_blacklist is too long (5000 characters at most)")
         if key == "llm_provider" and not db.known_provider(value.lower().strip()):
             raise HTTPException(400, "Unknown provider")
+        if key == agent_llm.PROVIDER_KEY:
+            value = value.lower().strip()
+            if value and not db.known_provider(value):
+                raise HTTPException(400, "Unknown provider for the browser agent")
+        if key == "runner_download_url":
+            value = value.strip()
+            if value and (not value.startswith("https://") or len(value) > 500 or any(c in value for c in " \n\r\t\"'<>")):
+                raise HTTPException(400, "runner_download_url must be an https:// link (or empty)")
+        if key == "agent_enabled":
+            value = value.strip().lower()
+            if value not in ("true", "false"):
+                raise HTTPException(400, "agent_enabled must be true or false")
+        if key == agent_llm.CAP_KEY:
+            try:
+                value = agent_llm.clean_cap(value)
+            except ValueError as e:
+                raise HTTPException(400, str(e))
         updates[key] = value
     # Nothing is written unless EVERYTHING validated — no half-saved settings.
     if updates:
@@ -308,6 +349,71 @@ async def fetch_models(body: ProbeIn, _owner: int = Depends(require_owner)):
         raise HTTPException(400, "Enter the API key first — most providers only list models for a valid key.")
     models = await _run_blocking(LLM.list_models, cfg)
     return JSONResponse({"models": models})
+
+
+# ── The browser agent's model (Settings → AI model → Browser agent) ──────────
+
+def _agent_view(db) -> dict:
+    cfg = agent_llm.agent_config(db)
+    try:
+        test = json.loads(db.read(agent_llm.TEST_KEY, "") or "null")
+    except ValueError:
+        test = None
+    pin, pout, known = agent_llm.price(cfg)
+    return {"provider": cfg["provider"], "label": cfg.get("label", cfg["provider"]), "model": cfg.get("model", ""),
+            "same_as_active": not db.read(agent_llm.PROVIDER_KEY, "") and not db.read(agent_llm.MODEL_KEY, ""),
+            "capabilities": agent_llm.capabilities(cfg.get("model", "")), "rules": agent_llm.RULES,
+            "words": agent_llm.AGENT_WORDS, "test": test if isinstance(test, dict) else None,
+            "cap_usd": agent_llm.cap(db), "price": {"input": pin, "output": pout, "known": known}}
+
+
+@router.get("/api/settings/agent-model")
+async def agent_model(_owner: int = Depends(require_owner)):
+    return JSONResponse(_agent_view(SettingsDB.get()))
+
+
+@router.post("/api/settings/agent-model/test")
+async def agent_model_test(body: ProbeIn | None = None, _owner: int = Depends(require_owner)):
+    """Test agent: one screenshot of a small form to the model, one answer in a fixed JSON
+    shape (core/agent_llm.test_agent). With no body it tests the agent's saved choice; with
+    {provider, model} what is on screen. The last result is kept, with its provider and model."""
+    db = SettingsDB.get()
+    if body and (body.provider or body.model):
+        cfg = _candidate_config(body)
+    else:
+        cfg = agent_llm.agent_config(db)
+    if not cfg.get("model"):
+        raise HTTPException(400, "Choose a model first")
+    try:
+        result = await asyncio.wait_for(asyncio.to_thread(agent_llm.test_agent, cfg), timeout=150)
+    except asyncio.TimeoutError:
+        raise HTTPException(408, "Timed out waiting for the provider.")
+    except Exception as e:                       # the screenshot itself could not be made here
+        logger.warning(f"[Settings] Test agent could not run: {type(e).__name__}")
+        raise HTTPException(500, "The test page could not be rendered on this server (is Playwright's Chromium installed?)")
+    entry = {"provider": cfg["provider"], "model": cfg["model"], "ok": result["ok"], "detail": result["detail"][:300],
+             "at": time.strftime("%Y-%m-%dT%H:%M:%S")}
+    db.write_many({agent_llm.TEST_KEY: json.dumps(entry)})
+    return JSONResponse({**entry, "latency_ms": result["latency_ms"]})
+
+
+# ── The "Bring my logins" browser extension (runner/extension/) ───────────────
+
+@router.get("/api/settings/runner-extension.zip")
+async def runner_extension(_owner: int = Depends(require_owner)):
+    """The extension's files as a zip to unpack and load (Settings → Applying → Job-site logins)."""
+    import io
+    import zipfile
+    from pathlib import Path
+    from fastapi.responses import Response
+    folder = Path(__file__).resolve().parents[2] / "runner" / "extension"
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for f in sorted(folder.iterdir()):
+            if f.is_file() and f.suffix in (".json", ".html", ".js", ".css"):
+                z.write(f, f"apex-bring-my-logins/{f.name}")
+    return Response(buf.getvalue(), media_type="application/zip",
+                    headers={"Content-Disposition": 'attachment; filename="apex-bring-my-logins.zip"', "Cache-Control": "no-store"})
 
 
 # ── Login status ──────────────────────────────────────────────────────────────

@@ -15,11 +15,12 @@ Includes:
 
 import asyncio
 import logging
+import re
 import threading
 from datetime import datetime
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from core.auth import get_current_user_id, require_owner
 from db import lifecycle
@@ -107,8 +108,9 @@ async def start(job_id: str, background_tasks: BackgroundTasks,
 
 
 @router.get("/api/apply/status/{job_id}")
-async def status(job_id: str):
+async def status(job_id: str, uid: int = Depends(get_current_user_id)):
     from applier.session import ApplicationSession
+    _get_job(job_id, uid)                       # 404 unless the job is the caller's own
     s = ApplicationSession.load(job_id)
     if not s:
         raise HTTPException(404, "No session")
@@ -175,7 +177,7 @@ async def submit(job_id: str, data: dict, background_tasks: BackgroundTasks,
 
     try:
         if not _settings_dry_run():
-            _enforce_rate_limits()
+            _enforce_rate_limits(uid)
     except HTTPException:
         _release(job_id)
         raise
@@ -197,7 +199,7 @@ async def submit(job_id: str, data: dict, background_tasks: BackgroundTasks,
     return JSONResponse({"status": "submitting"})
 
 
-def _enforce_rate_limits():
+def _enforce_rate_limits(uid: int):
     """
     Raises HTTPException(429) if the configured daily_apply_limit
     has been reached, or if min_delay_between_applies hasn't elapsed
@@ -213,10 +215,11 @@ def _enforce_rate_limits():
     except ValueError:
         min_delay = 45
 
-    jobs_db = JobsDB()
+    jobs_db = JobsDB(user_id=uid)
 
     if daily_limit > 0:
-        applied_today = jobs_db.count_applied_today()
+        from applier.queue_worker import applied_or_in_flight
+        applied_today = applied_or_in_flight(jobs_db)
         if applied_today >= daily_limit:
             hint = ("Turn off careful mode in Settings → Applying → How many a day to use your own limit, "
                     if quality_first(settings) else
@@ -260,13 +263,13 @@ async def skip(job_id: str, uid: int = Depends(get_current_user_id)):
 
 
 @router.get("/api/apply/limits")
-async def get_limits():
+async def get_limits(uid: int = Depends(require_owner)):
     """Expose current rate-limit status to the UI (e.g. to disable
     the Submit button or show a countdown)."""
     from applier.queue_worker import daily_limit as effective_daily_limit
     from db.settings_db import SettingsDB
     settings = SettingsDB.get()
-    jobs_db  = JobsDB()
+    jobs_db  = JobsDB(user_id=uid)
 
     daily_limit = effective_daily_limit(settings)      # quality_first caps it at 10
     try:
@@ -298,3 +301,23 @@ async def get_limits():
 async def _thread(fn):
     loop = asyncio.get_event_loop()
     await loop.run_in_executor(None, fn)
+
+
+# ── Screenshots (filled-in forms: personal data) ───────────────────
+
+_SHOT_NAME = re.compile(r"^([A-Za-z0-9]{1,40})_[A-Za-z0-9_]{1,120}\.png$")
+
+
+@router.get("/screenshots/{name}", include_in_schema=False)
+async def screenshot(name: str, uid: int = Depends(get_current_user_id)):
+    """One screenshot, only if the job its name starts with is the caller's own.
+    Both naming schemes (applier/screenshotter.py, the runner's) begin with the job id."""
+    m = _SHOT_NAME.match(name)
+    if not m:
+        raise HTTPException(404, "Not found")
+    _get_job(m.group(1), uid)
+    from core.config import cfg
+    path = (cfg.SCREENSHOTS_DIR / name).resolve()
+    if path.parent != cfg.SCREENSHOTS_DIR.resolve() or not path.is_file():
+        raise HTTPException(404, "Not found")
+    return FileResponse(path, media_type="image/png", headers={"Cache-Control": "private, max-age=300"})

@@ -84,11 +84,6 @@ def register_thread(t: threading.Thread):
         _active_threads[:] = [x for x in _active_threads if x.is_alive()]
 
 
-def active_count() -> int:
-    with _lock:
-        _active_threads[:] = [x for x in _active_threads if x.is_alive()]
-        return len(_active_threads)
-
 
 def wait_for_threads(timeout: float = 10.0):
     """Wait for registered background threads to finish, up to timeout seconds."""
@@ -110,9 +105,6 @@ def wait_for_threads(timeout: float = 10.0):
     else:
         logger.info("[Shutdown] All background tasks finished cleanly")
 
-
-def is_shutting_down() -> bool:
-    return shutdown_event.is_set()
 
 
 class _CombinedCancelEvent:

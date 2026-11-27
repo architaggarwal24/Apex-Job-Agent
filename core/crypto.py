@@ -33,7 +33,6 @@ sitting next to the data it protects.
 import os
 import stat
 import logging
-from pathlib import Path
 
 from cryptography.fernet import Fernet, InvalidToken
 

@@ -116,11 +116,10 @@ class RoutesTests(unittest.TestCase):
             self.assertNotIn("HTMLResponse", text, f.name)
             self.assertNotRegex(text, r"""["']templates["']""", f.name)
 
-    def test_only_the_unported_setup_page_is_left_in_templates(self):
-        # templates/setup.html stays (unserved: /setup redirects to Today) because it is the
-        # only screen that edits the search titles/locations once the checklist is done.
-        left = sorted(p.name for p in (ROOT / "templates").glob("*")) if (ROOT / "templates").is_dir() else []
-        self.assertEqual(left, ["setup.html"])
+    def test_the_server_rendered_templates_are_gone(self):
+        # /setup redirects to Today; search titles and locations are edited in the Next app.
+        self.assertFalse((ROOT / "templates").exists())
+        self.assertFalse((ROOT / "static").exists())
 
 
 class FrontendTests(unittest.TestCase):

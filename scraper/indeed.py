@@ -6,11 +6,9 @@ If not logged in, opens the login page and waits for manual login.
 Cookies saved for all future runs.
 """
 
-import json
 import logging
 import random
 import time
-from pathlib import Path
 from urllib.parse import urlencode
 
 from core.config  import cfg

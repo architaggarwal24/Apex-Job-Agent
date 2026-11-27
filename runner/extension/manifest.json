@@ -1,0 +1,47 @@
+{
+  "manifest_version": 3,
+  "name": "Apex: bring my logins",
+  "version": "1.0.0",
+  "description": "Copies your job-site logins to the Apex runner on this computer, so its browser is logged in too. Nothing goes anywhere else.",
+  "permissions": [
+    "cookies",
+    "storage"
+  ],
+  "host_permissions": [
+    "*://*.linkedin.com/*",
+    "*://*.naukri.com/*",
+    "*://*.indeed.com/*",
+    "*://*.indeed.co.in/*",
+    "*://*.instahyre.com/*",
+    "*://*.wellfound.com/*",
+    "*://*.cutshort.io/*",
+    "*://*.greenhouse.io/*",
+    "*://*.lever.co/*",
+    "*://*.myworkdayjobs.com/*",
+    "*://*.myworkday.com/*",
+    "*://*.workday.com/*",
+    "*://*.ashbyhq.com/*",
+    "*://*.smartrecruiters.com/*",
+    "*://*.icims.com/*",
+    "*://*.jobvite.com/*",
+    "*://*.workable.com/*",
+    "*://*.successfactors.com/*",
+    "*://*.taleo.net/*",
+    "*://*.oraclecloud.com/*",
+    "*://*.darwinbox.in/*",
+    "*://*.keka.com/*",
+    "*://*.zohorecruit.com/*",
+    "*://*.zohorecruit.in/*",
+    "http://127.0.0.1/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Apex: bring my logins"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "bring-my-logins@apex.local",
+      "strict_min_version": "121.0"
+    }
+  }
+}

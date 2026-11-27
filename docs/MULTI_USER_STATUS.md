@@ -33,8 +33,13 @@ first.
 
 ## Blocking — do before setting `ALLOW_SIGNUP=true`
 
-Each of these currently serves **account #1's** data to any logged-in
-user.
+**Status (after the audit fixes, see `docs/security-audit/FIXES.md`):** a second
+account can no longer *read or change* the owner's data. The profile, resume,
+search preferences, ghostwriter, apply status/limits, screenshots and owner-only
+settings are all behind `require_owner` or a per-job ownership check. What is
+still missing is giving a second account its *own* copy of these, so it gets a
+403 where it should get its own data. Items 1-4 below are the work left for
+real multi-user support, not leaks.
 
 1. **Profile / resume** — `ProfileDB` is one global profile (name, email,
    phone, resume text). Needs `user_id`, like `JobsDB`.

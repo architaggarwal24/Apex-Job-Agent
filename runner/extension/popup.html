@@ -1,0 +1,27 @@
+<!-- runner/extension/popup.html -->
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Apex: bring my logins</title>
+<link rel="stylesheet" href="popup.css"></head>
+<body>
+  <header><b>Apex</b><span>Bring my logins</span></header>
+  <main>
+    <section id="no-runner" hidden>
+      <p>The Apex runner is not running on this computer.</p>
+      <p class="m">Start it (ApexRunner, or <code>python runner/runner.py …</code>), then open this again.</p>
+      <button id="retry">Try again</button>
+    </section>
+    <section id="pair" hidden>
+      <p>Enter the 6-digit code your runner shows.</p>
+      <form id="pair-form"><input id="code" inputmode="numeric" autocomplete="off" maxlength="7" placeholder="123 456" aria-label="Pairing code"><button>Pair</button></form>
+      <p class="err" id="pair-err" role="alert"></p>
+    </section>
+    <section id="copy" hidden>
+      <p class="m">Copies only these sites' logins to the runner on this computer. They never go to the server.</p>
+      <ul id="sites"></ul>
+      <button id="go" class="primary">Copy my logins to Apex</button>
+      <p class="ok" id="done" role="status"></p>
+      <p class="err" id="copy-err" role="alert"></p>
+    </section>
+  </main>
+  <script type="module" src="popup.js"></script>
+</body></html>

@@ -214,11 +214,11 @@ def consider_auto_approval(job: dict, site_type: str, *, path=None, settings=Non
         if rule is None:
             return None
 
-        from applier.queue_worker import daily_limit, is_dry_run
+        from applier.queue_worker import applied_or_in_flight, daily_limit, is_dry_run
         settings = settings if settings is not None else _settings()
         dry_run = is_dry_run(settings)
         if not dry_run:
-            cap, done = daily_limit(settings), jobs.count_applied_today()
+            cap, done = daily_limit(settings), applied_or_in_flight(jobs)
             if cap > 0 and done >= cap:
                 jobs.record_step(job_id, "autonomy_blocked",
                                  f"Autonomy rule #{rule['id']} matched but the daily limit is reached ({done}/{cap})",

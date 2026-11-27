@@ -418,7 +418,7 @@ class JobsDB:
         apply_url = (job.get("apply_url") or "").strip()
         if apply_url == url:
             apply_url = ""
-        now       = datetime.now().isoformat()
+        now       = self._clock().isoformat()
 
         and_sql, and_p = self._and()
         with self._conn() as c:
@@ -557,7 +557,7 @@ class JobsDB:
             c.execute("""
                 UPDATE jobs SET ai_score=?, ai_score_reason=?, updated_at=?
                 WHERE job_id=?""" + and_sql,
-                (score, reason, datetime.now().isoformat(), job_id) + and_p)
+                (score, reason, self._clock().isoformat(), job_id) + and_p)
 
     def update_fit(self, job_id: str, score: int, reason: str):
         """The quick-match score (intelligence/fit.py). Sorting and display only:
@@ -577,7 +577,7 @@ class JobsDB:
 
     def save_brief(self, job_id: str, brief: str,
                    tailored_summary: str = "", tailored_skills: str = ""):
-        now = datetime.now().isoformat()
+        now = self._clock().isoformat()
         with self._conn() as c:
             if not self._owns(c, job_id):
                 raise LookupError("Job not found")
@@ -613,7 +613,7 @@ class JobsDB:
                 raise LookupError("Job not found")
             c.execute("""
                 INSERT INTO job_notes (job_id, note, created_at) VALUES (?, ?, ?)
-            """, (job_id, note, datetime.now().isoformat()))
+            """, (job_id, note, self._clock().isoformat()))
 
     def set_hunt(self, job_id: str, changes: dict) -> dict:
         """Change some of the five hunt fields (db/hunt.py) of a job this view owns, and
@@ -739,6 +739,15 @@ class JobsDB:
         with self._conn() as c:
             rows = c.execute("SELECT job_id FROM jobs" + where_sql, where_p).fetchall()
         return {r["job_id"] for r in rows}
+
+    def list_for_sync(self) -> list[dict]:
+        """This view's applications as the cloud summary needs them (core/cloud.py):
+        ids, what and where, the stage and its dates - no descriptions, notes or answers."""
+        where_sql, where_p = self._where()
+        with self._conn() as c:
+            rows = c.execute("SELECT job_id, title, company, location, source, stage, ai_score, found_at, "
+                             "applied_at, stage_entered_at FROM jobs" + where_sql + " ORDER BY found_at", where_p).fetchall()
+        return [dict(r) for r in rows]
 
     def get_by_id(self, job_id: str) -> dict | None:
         and_sql, and_p = self._and()
@@ -1056,7 +1065,7 @@ class JobsDB:
             if row is None:
                 raise LookupError("Job not found")
             eid = _insert_event(c, user_id=row["user_id"], job_id=job_id,
-                                at=datetime.now().isoformat(), kind="step",
+                                at=self._clock().isoformat(), kind="step",
                                 from_stage=row["stage"], to_stage=row["stage"],
                                 actor=actor, detail=body_json)
             return _event_dict(c.execute(

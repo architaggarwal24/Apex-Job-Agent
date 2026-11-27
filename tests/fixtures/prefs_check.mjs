@@ -14,10 +14,12 @@ function runInit(stored, sysDark = true) {
   return root
 }
 
-// 1. nothing stored → light, no stray attributes, colour-scheme follows
+// 1. nothing stored → follow the system, no stray attributes, colour-scheme follows
 let r = runInit(null)
-assert.equal(r.dataset.theme, 'light'); assert.deepEqual(Object.keys(r.dataset), ['theme']); assert.equal(r.style.colorScheme, 'light')
-assert.deepEqual(THEME_IDS, ['light', 'dark']); assert.equal(DEFAULT_PREFS.theme, 'light')
+assert.equal(r.dataset.theme, 'dark'); assert.deepEqual(Object.keys(r.dataset), ['theme']); assert.equal(r.style.colorScheme, 'dark')
+r = runInit(null, false)
+assert.equal(r.dataset.theme, 'light'); assert.equal(r.style.colorScheme, 'light')
+assert.deepEqual(THEME_IDS, ['light', 'dark']); assert.equal(DEFAULT_PREFS.theme, 'system')
 
 // 2. a full set of prefs is applied
 r = runInit(JSON.stringify({ theme: 'dark', density: 'compact', size: 'lg', motion: 'reduce' }))
@@ -31,17 +33,19 @@ assert.equal(runInit(JSON.stringify({ theme: 'system' }), false).dataset.theme, 
 r = runInit(JSON.stringify({ theme: 'light', density: 'comfortable', size: 'md', motion: 'system' }))
 assert.deepEqual(r.dataset, { theme: 'light' })
 
-// 5. the old five themes (and junk) fall back to light instead of leaving the page unstyled
-for (const old of ['graphite', 'paper', 'terminal', 'glass', 'brutal', '', null, 5, '__proto__']) {
+// 5. the old five themes (and junk) fall back to light instead of leaving the page unstyled;
+//    an empty or missing theme follows the system
+for (const old of ['graphite', 'paper', 'terminal', 'glass', 'brutal', 5, '__proto__']) {
   assert.equal(runInit(JSON.stringify({ theme: old })).dataset.theme, 'light', String(old))
 }
+for (const none of ['', null]) assert.equal(runInit(JSON.stringify({ theme: none }), false).dataset.theme, 'light')
 
 // 6. tampered / corrupt storage can't inject anything
 for (const evil of [
   { theme: '"><script>alert(1)</script>', density: '"><img src=x>' }, { size: 'huge' }, { density: 'x'.repeat(1000) },
   { radius: 'round', glow: 'off', accent: '#ff0000' },          // retired options are ignored
 ]) {
-  r = runInit(JSON.stringify(evil))
+  r = runInit(JSON.stringify(evil), false)
   assert.equal(r.dataset.theme, 'light')
   for (const [k, v] of Object.entries(r.dataset)) { if (k !== 'theme') assert.fail(`unexpected data-${k}=${v} for ${JSON.stringify(evil)}`) }
 }

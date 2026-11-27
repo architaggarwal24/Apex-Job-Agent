@@ -18,10 +18,10 @@ multiple worker processes. That's an acceptable trade for a single
 uvicorn process on one VM; move it to Redis if this ever runs as
 several workers.
 
-Behind a reverse proxy the "IP" the app sees is the proxy's unless
-uvicorn is started with --proxy-headers (and --forwarded-allow-ips set
-to the proxy) — otherwise every user shares one bucket and one bad
-actor locks everyone out. See deployment notes.
+The "IP" is the TCP peer: main.py turns uvicorn's proxy-header trust OFF
+unless TRUSTED_PROXY_IPS names the reverse proxy in front of the app (that
+proxy must replace, not append to, any client-supplied X-Forwarded-For).
+Without it, a client could choose its own throttle bucket.
 """
 
 import time

@@ -71,7 +71,7 @@ class Config:
     # owner account without editing config first). Leave FALSE on any
     # deployment until profile/settings/apply are migrated to per-user
     # isolation: until then a second account could see the owner's
-    # resume and settings. See MULTI_USER_STATUS.md.
+    # resume and settings. See docs/MULTI_USER_STATUS.md.
     ALLOW_SIGNUP   = os.getenv("ALLOW_SIGNUP", "false").lower() == "true"
 
     # ── Agent behaviour ───────────────────────────────────────────

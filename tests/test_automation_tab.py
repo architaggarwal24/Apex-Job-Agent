@@ -276,7 +276,8 @@ class WiringTests(unittest.TestCase):
     def test_every_setting_is_edited_in_one_place(self):
         auto = (SRC / "components" / "settings" / "AutomationTab.jsx").read_text(encoding="utf-8")
         for key in ("daily_apply_limit", "auto_skip_score_threshold", "company_blacklist", "min_salary_lpa", "dry_run",
-                    "enable_llm_scoring", "min_delay_between_applies", "max_delay_between_applies", "apply_mode", "executor"):
+                    "enable_llm_scoring", "min_delay_between_applies", "max_delay_between_applies", "apply_mode", "executor",
+                    "runner_browser", "runner_browser_path"):
             self.assertEqual(len(re.findall(rf"useSettingsForm\(settings, \[[^\]]*'{key}'", auto)), 1, key)
         self.assertFalse((SRC / "components" / "settings" / "AgentTab.jsx").exists(), "the old Agent Behavior tab is gone")
 

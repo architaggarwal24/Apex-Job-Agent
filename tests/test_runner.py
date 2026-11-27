@@ -31,6 +31,7 @@ import hashlib
 import json
 import os
 import re
+import sqlite3
 import struct
 import sys
 import tempfile
@@ -316,6 +317,28 @@ class TaskStoreTests(Base):
         super().setUp()
         self.job_ = self.job()
         self.task, _ = self.tasks().enqueue(self.job_["job_id"], "apply", {}, now=self.clock())
+        # A claim needs a live token row: give user 1 tokens with the fixed ids these tests use.
+        conn = sqlite3.connect(str(self.path))
+        for tid in (7, 8):
+            conn.execute("INSERT INTO runner_tokens (id, user_id, label, token_hash, created_at) VALUES (?,?,?,?,?)",
+                         (tid, 1, f"t{tid}", f"hash{tid}", 0))
+        conn.commit()
+        conn.close()
+
+    def test_a_revoked_token_can_never_claim(self):
+        self.tokens().revoke(7)
+        self.assertIsNone(self.tasks().claim(7, self.clock()))
+        self.assertEqual(self.tasks().get(self.task["id"])["status"], "queued")
+
+    def test_an_unknown_token_can_never_claim(self):
+        self.assertIsNone(self.tasks().claim(99999, self.clock()))
+
+    def test_revoking_returns_what_the_token_held_to_the_sweep(self):
+        self.tasks().claim(7, self.clock())
+        self.tokens().revoke(7)
+        actions = self.tasks().sweep(self.clock())
+        self.assertEqual([a["action"] for a in actions], ["requeued"])
+        self.assertEqual(self.tasks().get(self.task["id"])["status"], "queued")
 
     def test_only_the_token_that_claimed_a_task_can_complete_renew_or_read_it_as_its_own(self):
         self.assertIsNotNone(self.tasks().claim(7, self.clock()))
@@ -452,12 +475,12 @@ def route_table(module_path: Path) -> list[tuple[str, str, ast.AST]]:
 
 class TokenCannotReachOtherEndpointsTests(unittest.TestCase):
     TASK = "a" * 32
-    RUNNER_ROUTES = {("POST", "/api/runner/claim"), ("POST", "/api/runner/{task_id}/events"),
+    RUNNER_ROUTES = {("POST", "/api/runner/claim"), ("POST", "/api/runner/hello"), ("POST", "/api/runner/llm/chat/completions"), ("POST", "/api/runner/tab"), ("POST", "/api/runner/{task_id}/events"),
                      ("POST", "/api/runner/{task_id}/screenshot"), ("POST", "/api/runner/{task_id}/result"),
                      ("GET", "/api/runner/{task_id}/resume")}
 
-    def test_exactly_the_five_runner_paths_are_let_past_the_session_gate(self):
-        public = [f"/api/runner/claim", *(f"/api/runner/{self.TASK}/{leaf}" for leaf in ("events", "screenshot", "result", "resume"))]
+    def test_exactly_the_runner_paths_are_let_past_the_session_gate(self):
+        public = [f"/api/runner/claim", "/api/runner/hello", "/api/runner/llm/chat/completions", "/api/runner/tab", *(f"/api/runner/{self.TASK}/{leaf}" for leaf in ("events", "screenshot", "result", "resume"))]
         for p in public:
             self.assertTrue(static_shell.is_public_path(p, None), p)
 
@@ -467,7 +490,9 @@ class TokenCannotReachOtherEndpointsTests(unittest.TestCase):
                   f"/api/runner/{self.TASK}/", f"/api/runner/{self.TASK}/other", f"/api/runner/{self.TASK}/events/x",
                   f"/api/runner/{self.TASK[:-1]}/events", f"/api/runner/{self.TASK}0/events",
                   f"/api/runner/{self.TASK.upper()}/events", "/api/runner/not-a-task-id/events", "/api/runners/claim",
-                  "/api/runner/claim?x=1", "/api/runnerclaim", "/api/runner/tokens", "/api/runner/tokens/1", "/api/runner/revoke",
+                  "/api/runner/claim?x=1", "/api/runnerclaim", "/api/runner/hello/", "/api/runner/hello/x", "/api/runner/helloo",
+                  "/api/runner/llm", "/api/runner/llm/", "/api/runner/llm/models", "/api/runner/llm/chat/completions/",
+                  "/api/runner/llm/v1/chat/completions", "/api/runner/tab/", "/api/runner/tabs", "/api/runner/tab/x", "/api/runner/tokens", "/api/runner/tokens/1", "/api/runner/revoke",
                   "/api/settings/runner-tokens", "/api/settings/runner-tokens/1",
                   "/api/settings", "/api/applications/x/pack", "/api/queue/status", "/api/apply/start", "/api/jobs"):
             self.assertFalse(static_shell.is_public_path(p, None), p)
@@ -632,7 +657,7 @@ class PayloadTests(HubBase):
 
     def test_a_task_carries_what_a_pass_needs(self):
         p = self.payload()
-        self.assertEqual(set(p), {"task_id", "kind", "attempt", "lease_seconds", "application", "profile", "answers", "kit", "resume"})
+        self.assertEqual(set(p), {"task_id", "kind", "attempt", "lease_seconds", "application", "profile", "answers", "kit", "resume", "agent", "review_edited"})
         self.assertEqual((p["kind"], p["attempt"], p["lease_seconds"]), ("apply", 1, LEASE_SECONDS))
         app = p["application"]
         self.assertEqual((app["job_id"], app["title"], app["company"], app["url"], app["site_type"], app["params"]),
@@ -781,6 +806,11 @@ class ClaimTests(HubBase):
             start = self.clock()
             self.assertIsNone(self.claim(self.token, wait=ask))
             self.assertEqual(self.clock() - start, 25.0, ask)
+
+    def test_a_nan_wait_is_refused_not_an_endless_poll(self):
+        for ask in (float("nan"), "nan", "NaN"):
+            with self.assertRaises(RunnerError):
+                self.claim(self.token, wait=ask)
 
     def test_wait_zero_and_negative_do_not_wait(self):
         for ask in (0, -5, 0.0):
@@ -1734,7 +1764,10 @@ class RunnerHttpTests(unittest.TestCase):
 
     def test_every_runner_endpoint_wants_a_valid_token(self):
         tid = "a" * 32
-        calls = (("post", "/api/runner/claim", {"json": {}}), ("post", f"/api/runner/{tid}/events", {"json": {"events": []}}),
+        calls = (("post", "/api/runner/claim", {"json": {}}), ("post", "/api/runner/hello", {"json": {"report": {"os": "linux"}}}),
+                 ("post", "/api/runner/llm/chat/completions", {"json": {"messages": []}}),
+                 ("post", "/api/runner/tab", {"json": {"job_id": "x", "event": "kept"}}),
+                 ("post", f"/api/runner/{tid}/events", {"json": {"events": []}}),
                  ("post", f"/api/runner/{tid}/screenshot", {"files": {"file": ("x.png", make_png(), "image/png")}}),
                  ("post", f"/api/runner/{tid}/result", {"json": {"success": True}}), ("get", f"/api/runner/{tid}/resume", {}))
         for method, url, kw in calls:
@@ -1791,9 +1824,111 @@ class RunnerHttpTests(unittest.TestCase):
     def test_a_long_poll_with_nothing_to_do_answers_null(self):
         t0 = time.time()
         r = self.runner.post("/api/runner/claim", json={"wait": 1}, headers=self.hdr)
-        self.assertEqual((r.status_code, r.json()), (200, {"task": None}))
+        self.assertEqual((r.status_code, r.json()), (200, {"task": None, "browser": {"choice": "default", "path": ""}}))
         self.assertGreaterEqual(time.time() - t0, 0.9)
         self.assertLess(time.time() - t0, 5)
+
+    def test_hello_reports_the_browsers_and_answers_with_the_one_to_open(self):
+        report = {"os": "windows", "found": ["chrome", "edge"], "custom": {"path": "C:\\Apps\\ff\\firefox.exe", "verdict": "no", "reason": "Firefox is not Chromium-based"},
+                  "default": {"id": None, "name": "Firefox", "drivable": False}}
+        self.assertEqual(self.client.post("/api/settings", json={"runner_browser": "custom", "runner_browser_path": "C:\\Apps\\ff\\firefox.exe"}).status_code, 200)
+        r = self.runner.post("/api/runner/hello", json={"report": report}, headers=self.hdr)
+        self.assertEqual(r.json(), {"browser": {"choice": "custom", "path": "C:\\Apps\\ff\\firefox.exe"}})
+        tok = self.client.get("/api/settings/runner-tokens").json()["tokens"][0]
+        self.assertEqual(tok["browsers"], report)
+        self.assertEqual(self.runner.post("/api/runner/claim", json={"wait": 0}, headers=self.hdr).json()["browser"]["choice"], "custom")
+        self.assertEqual(self.runner.post("/api/runner/hello", json={"report": {"os": "windows", "found": "x"}}, headers=self.hdr).status_code, 400)
+        self.assertEqual(self.runner.post("/api/runner/hello", json={}, headers=self.hdr).status_code, 400)
+
+    def test_the_agents_ai_calls_go_through_for_a_held_task_only(self):
+        from unittest import mock
+        from core import agent_llm
+        from tests.test_agent_llm import FakeClient, request
+        jid, task_id = self.queued_task()
+        fake = FakeClient(reply='{"x": "1"}')
+        url = "/api/runner/llm/chat/completions"
+        with mock.patch.object(agent_llm, "_client", fake.factory):
+            r = self.runner.post(url, json=request(), headers=self.hdr)
+            self.assertEqual(r.status_code, 400)
+            self.assertIn("X-Apex-Task", r.json()["error"]["message"], "errors are OpenAI-shaped")
+            r = self.runner.post(url, json=request(), headers={**self.hdr, "X-Apex-Task": task_id})
+            self.assertEqual(r.status_code, 409, "not claimed yet")
+            self.runner.post("/api/runner/claim", json={"wait": 0}, headers=self.hdr)
+            r = self.runner.post(url, json=request(), headers={**self.hdr, "X-Apex-Task": task_id})
+            self.assertEqual(r.status_code, 200, r.text)
+            self.assertEqual(r.json()["choices"][0]["message"]["content"], '{"x": "1"}')
+            self.assertEqual(self.runner.post(url, json=request(stream=True), headers={**self.hdr, "X-Apex-Task": task_id}).status_code, 400)
+            self.assertEqual(self.runner.post(url, content=b"not json", headers={**self.hdr, "X-Apex-Task": task_id}).status_code, 400)
+            self.assertEqual(self.client.post(url, json=request(), headers={"X-Apex-Task": task_id}).status_code, 401, "a session is not a runner")
+        self.assertEqual(len(fake.calls), 1)
+
+    def test_the_agent_model_settings(self):
+        from unittest import mock
+        from core import agent_llm
+        from tests.test_agent_llm import FakeClient
+        for body, code in (({"agent_llm_provider": "openai"}, 200), ({"agent_llm_provider": "nope"}, 400), ({"agent_llm_provider": ""}, 200),
+                           ({"agent_llm_model": "gpt-4o"}, 200), ({"agent_cost_cap_usd": "9"}, 400), ({"agent_cost_cap_usd": "0.5"}, 200),
+                           ({"agent_test_result": "{}"}, 400)):
+            self.assertEqual(self.client.post("/api/settings", json=body).status_code, code, body)
+        self.client.post("/api/settings", json={"openai_api_key": "sk-test-abcdefghijklmnop", "agent_llm_provider": "openai"})
+        view = self.client.get("/api/settings/agent-model").json()
+        self.assertEqual((view["provider"], view["model"], view["cap_usd"]), ("openai", "gpt-4o", 0.5))
+        self.assertEqual(view["capabilities"]["agent"], "good")
+        self.assertNotIn("sk-test-abcdefghijklmnop", json.dumps(view))
+        self.assertEqual(self.bob.get("/api/settings/agent-model").status_code, 403)
+        good = '{"notice_period": "45 days", "empty_field": "Expected CTC (LPA)", "button": "Send application"}'
+        with mock.patch.object(agent_llm, "_client", FakeClient(reply=good).factory), \
+                mock.patch.object(agent_llm, "render_test_image", lambda: b"\x89PNG\r\n\x1a\nx"):
+            r = self.client.post("/api/settings/agent-model/test", json={})
+        self.assertEqual((r.status_code, r.json()["ok"], r.json()["model"]), (200, True, "gpt-4o"))
+        self.assertEqual(self.client.get("/api/settings/agent-model").json()["test"]["ok"], True)
+        self.assertEqual(self.bob.post("/api/settings/agent-model/test", json={}).status_code, 403)
+
+    def test_a_tab_event_and_a_submit_only_claim_over_http(self):
+        jid, task_id = self.queued_task()
+        self.assertEqual(self.runner.post("/api/runner/claim", json={"wait": 0, "kinds": ["submit"]}, headers=self.hdr).json()["task"], None)
+        self.assertEqual(self.runner.post("/api/runner/claim", json={"wait": 0, "kinds": "submit"}, headers=self.hdr).status_code, 400)
+        self.assertEqual(self.runner.post("/api/runner/claim", json={"wait": 0}, headers=self.hdr).json()["task"]["task_id"], task_id)
+        self.runner.post(f"/api/runner/{task_id}/result", headers=self.hdr, json={"success": True})
+        r = self.runner.post("/api/runner/tab", json={"job_id": jid, "event": "submitted"}, headers=self.hdr)
+        self.assertEqual((r.status_code, r.json()["application"]), (200, "submitted"))
+        self.assertEqual(self.runner.post("/api/runner/tab", json={"job_id": jid, "event": "nope"}, headers=self.hdr).status_code, 400)
+        self.assertEqual(self.client.post("/api/runner/tab", json={"job_id": jid, "event": "kept"}).status_code, 401)
+
+    def test_a_sign_in_file_for_apex_runner(self):
+        r = self.client.post("/api/settings/runner-tokens/setup-file", json={"label": "Desk PC", "server": "https://apex.example.com/"})
+        self.assertEqual((r.status_code, r.headers["content-disposition"]), (200, 'attachment; filename="apex-runner.json"'))
+        f = r.json()
+        self.assertEqual((f["server"], f["label"]), ("https://apex.example.com", "Desk PC"))
+        self.assertEqual(self.runner.post("/api/runner/claim", json={"wait": 0}, headers={"Authorization": f"Bearer {f['token']}"}).status_code, 200,
+                         "the token in it works")
+        listed = self.client.get("/api/settings/runner-tokens").json()["tokens"]
+        self.assertIn("Desk PC", [t["label"] for t in listed])
+        self.assertNotIn(f["token"], json.dumps(listed))
+        for bad in ({"label": "x", "server": "javascript:alert(1)"}, {"label": "x", "server": "https://a.com/?q=1"}, {"label": "", "server": "https://a.com"}):
+            self.assertEqual(self.client.post("/api/settings/runner-tokens/setup-file", json=bad).status_code, 400, bad)
+        self.assertEqual(self.bob.post("/api/settings/runner-tokens/setup-file", json={"label": "x", "server": "https://a.com"}).status_code, 403)
+        self.assertEqual(self.client.post("/api/settings", json={"runner_download_url": "http://x/ApexRunner.exe"}).status_code, 400)
+        self.assertEqual(self.client.post("/api/settings", json={"runner_download_url": "https://github.com/a/b/releases/latest/download/ApexRunner.exe"}).status_code, 200)
+
+    def test_the_extension_download(self):
+        import io
+        import zipfile
+        r = self.client.get("/api/settings/runner-extension.zip")
+        self.assertEqual((r.status_code, r.headers["content-type"]), (200, "application/zip"))
+        names = sorted(zipfile.ZipFile(io.BytesIO(r.content)).namelist())
+        self.assertEqual(names, [f"apex-bring-my-logins/{n}" for n in ("logins.js", "manifest.json", "popup.css", "popup.html", "popup.js")])
+        self.assertEqual(self.bob.get("/api/settings/runner-extension.zip").status_code, 403)
+        self.assertEqual(self.runner.get("/api/settings/runner-extension.zip", headers=self.hdr).status_code, 401)
+
+    def test_the_browser_settings_are_validated_and_owner_only(self):
+        for body, code in (({"runner_browser": "edge"}, 200), ({"runner_browser": "firefox"}, 400), ({"runner_browser": ""}, 400),
+                           ({"runner_browser_path": "C:\\x\nrm"}, 400), ({"runner_browser_path": "x" * 401}, 400),
+                           ({"runner_browser_path": '"/opt/thorium/thorium"'}, 200)):
+            self.assertEqual(self.client.post("/api/settings", json=body).status_code, code, body)
+        s = self.client.get("/api/settings").json()["settings"]
+        self.assertEqual((s["runner_browser"], s["runner_browser_path"]), ("edge", "/opt/thorium/thorium"))
+        self.assertEqual(self.bob.post("/api/settings", json={"runner_browser": "chrome"}).status_code, 403)
 
     def test_the_executor_setting_is_validated(self):
         self.assertEqual(self.client.post("/api/settings", json={"executor": "runner"}).status_code, 200)

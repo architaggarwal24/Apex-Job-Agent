@@ -4,12 +4,12 @@ server/routes/onboarding.py — Setup + profile routes.
 
 import json
 import logging
-import shutil
+import os
 
 from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File
 from fastapi.responses import JSONResponse, RedirectResponse
 
-from core.auth     import get_current_user_id
+from core.auth     import get_current_user_id, require_owner
 from core.config   import cfg
 from db.profile_db import ProfileDB
 from server.static_shell import LEGACY_REDIRECTS
@@ -40,18 +40,30 @@ for _old, _new in LEGACY_REDIRECTS.items():
 # ── Resume upload ─────────────────────────────────────────────────
 
 @router.post("/api/setup/upload-resume")
-async def upload_resume(file: UploadFile = File(...)):
-    if not file.filename.lower().endswith(".pdf"):
+async def upload_resume(file: UploadFile = File(...), _owner: int = Depends(require_owner)):
+    from core.llm import run_blocking
+    from db.resumes_db import MAX_BYTES, ResumeError, ResumeTooLarge, check_pdf
+    if not (file.filename or "").lower().endswith(".pdf"):
         raise HTTPException(400, "Only PDF files are accepted")
 
-    with open(cfg.RESUME_PATH, "wb") as f:
-        shutil.copyfileobj(file.file, f)
-
-    logger.info(f"[Onboarding] Resume saved ({cfg.RESUME_PATH.stat().st_size} bytes)")
+    # Bounded read + the same size/signature check the resume library uses, written
+    # to a temp file and swapped in so a failed upload never leaves half a resume.
+    data = await file.read(MAX_BYTES + 1)
+    try:
+        check_pdf(data)
+    except ResumeTooLarge as e:
+        raise HTTPException(413, str(e))
+    except ResumeError as e:
+        raise HTTPException(400, str(e))
+    tmp = cfg.RESUME_PATH.with_suffix(".upload.tmp")
+    tmp.write_bytes(data)
+    os.replace(tmp, cfg.RESUME_PATH)
+    logger.info(f"[Onboarding] Resume saved ({len(data)} bytes)")
 
     try:
         from core.resume_parser import parse
-        parsed = parse(cfg.RESUME_PATH)
+        # PDF extraction and the LLM call are blocking: keep them off the event loop.
+        parsed = await run_blocking(parse, cfg.RESUME_PATH, timeout=180.0)
         db = ProfileDB()
         db.import_from_parsed(parsed)
         return JSONResponse({
@@ -69,7 +81,7 @@ async def upload_resume(file: UploadFile = File(...)):
 # ── Profile API ───────────────────────────────────────────────────
 
 @router.get("/api/profile")
-async def get_profile():
+async def get_profile(_owner: int = Depends(require_owner)):
     """The profile as the page shows it: first/last name are derived from the
     full name and stay out of the form (they're still in /api/profile/flat). Fields come
     in the order STANDARD_FIELDS lists them (name, contact, location, links…), others last."""
@@ -82,12 +94,12 @@ async def get_profile():
 
 
 @router.get("/api/profile/flat")
-async def get_profile_flat():
+async def get_profile_flat(_owner: int = Depends(require_owner)):
     return JSONResponse(ProfileDB().get_all())
 
 
 @router.post("/api/profile")
-async def update_profile(data: dict):
+async def update_profile(data: dict, _owner: int = Depends(require_owner)):
     """
     Update profile fields.
 
@@ -138,7 +150,7 @@ async def update_profile(data: dict):
 # ── Search preferences ────────────────────────────────────────────
 
 @router.get("/api/search-prefs")
-async def get_prefs():
+async def get_prefs(_owner: int = Depends(require_owner)):
     db  = ProfileDB()
     def jl(k):
         try: return json.loads(db.get(k, "[]"))
@@ -148,7 +160,7 @@ async def get_prefs():
 
 
 @router.post("/api/search-prefs")
-async def save_prefs(data: dict):
+async def save_prefs(data: dict, _owner: int = Depends(require_owner)):
     db = ProfileDB()
     if "positions" in data:
         db.set("search_positions",
@@ -188,7 +200,7 @@ async def setup_checklist(uid: int = Depends(get_current_user_id)):
 # ── Status ────────────────────────────────────────────────────────
 
 @router.get("/api/status")
-async def get_status():
+async def get_status(_owner: int = Depends(require_owner)):
     from core.llm import provider_info
     db = ProfileDB()
     ok, missing = db.is_complete()

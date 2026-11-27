@@ -87,8 +87,16 @@ async def event_stream(request: Request, uid: int = Depends(get_current_user_id)
     """Server-sent events: this user's stage changes as they happen.
     Resumable: send Last-Event-ID (browsers do this automatically on
     reconnect) to replay everything after that id."""
+    from core.auth import SESSION_COOKIE, user_for_token
+    token = request.cookies.get(SESSION_COOKIE)
+
+    def still_allowed() -> bool:              # the session may be revoked while the stream is open
+        user = user_for_token(token)
+        return user is not None and user["id"] == uid
+
     gen = sse.stream(JobsDB(user_id=uid),
                      request.headers.get("last-event-id"),
-                     is_disconnected=request.is_disconnected)
+                     is_disconnected=request.is_disconnected,
+                     still_allowed=still_allowed)
     return StreamingResponse(gen, media_type="text/event-stream", headers={
         "Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

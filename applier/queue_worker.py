@@ -115,6 +115,21 @@ def quality_gate(ai_score, settings) -> tuple[str, str] | None:
     return None
 
 
+def applied_or_in_flight(db) -> int:
+    """Applications sent today plus real submits already handed to a runner but not
+    yet reported. The daily cap counts both, so approvals deferred to a runner
+    cannot run past it."""
+    done = db.count_applied_today()
+    if getattr(db, "user_id", None) is None:
+        return done
+    try:
+        from db.runner_db import RunnerTaskStore
+        return done + RunnerTaskStore(db.user_id, db.path).count_open_real_submits()
+    except Exception:
+        logger.exception("[Queue] could not count runner submits in flight")
+        return done
+
+
 def is_dry_run(settings) -> bool:
     try:
         return str(settings.read("dry_run", "false")).strip().lower() == "true"
@@ -278,7 +293,7 @@ class QueueWorker:
         until: dict[str, float] = {}
         if not is_dry_run(settings):
             cap = daily_limit(settings)
-            if cap > 0 and db.count_applied_today() >= cap:
+            if cap > 0 and applied_or_in_flight(db) >= cap:
                 until["limit"] = _next_midnight(now)
         with self._state_lock:
             not_before = self._not_before

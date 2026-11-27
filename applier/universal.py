@@ -22,12 +22,11 @@ import logging
 import random
 import re
 import time
-from pathlib import Path
 
 from applier.answers import summarize
 
 from core.config import cfg
-from core.browser import detect_captcha, is_login_wall, human_delay, wait_for_manual_login
+from core.browser import detect_captcha, is_login_wall, wait_for_manual_login
 from applier.form_analyzer import extract_fields, analyze, FormAnalysis
 from applier.form_filler import execute, click_next, click_submit
 from applier.site_type import detect_site_type
@@ -323,9 +322,13 @@ def run_submit(
     dry_run: bool = False,
     answers=None,
     resume_path=None,
+    approved=None,
 ) -> dict:
     """
     Final submit: re-open form, fill everything, click Submit.
+
+    `approved` is the reviewed packet's {question: value}; before anything that
+    advances the form, every filled field must match it, or nothing is sent.
 
     Args:
         dry_run: If True, fills the form and takes a screenshot exactly
@@ -376,6 +379,11 @@ def run_submit(
         filled, failed = execute(page, analysis, resume_path=resume_path or cfg.RESUME_PATH)
         _report_filled(emit, filled, failed)
         _log(emit, f"Filled form page {page_num + 1}")
+
+        if not dry_run:
+            drift = unreviewed_fields(analysis, approved)
+            if drift:
+                return changed_since_review(drift)
 
         if dry_run:
             ss = _screenshot(page, job["job_id"], "dry_run_final")
@@ -737,6 +745,33 @@ def _site_type(page, job: dict) -> str:
 
 def _validation_message(errors: list[str]) -> str:
     return "Validation error — the site rejected the answers: " + "; ".join(errors[:3])
+
+
+def unreviewed_fields(analysis, approved) -> list[str]:
+    """Labels of the fields about to be submitted whose value is not exactly what the
+    approved review packet holds. `approved` is {normalised question: value}
+    (applier/review.reviewed_answers); None means there is nothing to check against
+    (an older application, or free-text corrections meant to re-derive values)."""
+    if approved is None or analysis is None:
+        return []
+    from db.answer_bank_db import normalize_question
+    out = []
+    for f in analysis.fields:
+        if (f.field_type or "").lower() in ("file", "upload"):
+            continue
+        value = (f.fill_value() or "").strip()
+        if not value:
+            continue
+        want = approved.get(normalize_question(f.label or ""))
+        if want is None or want.strip().casefold() != value.casefold():
+            out.append(f.label or f.field_key or "a field")
+    return out
+
+
+def changed_since_review(labels: list[str]) -> dict:
+    shown = ", ".join(f"'{l}'" for l in labels[:4]) + (f" and {len(labels) - 4} more" if len(labels) > 4 else "")
+    return _fail(f"The form changed since you reviewed it: {shown} would be sent with values you did not "
+                 f"approve. Nothing was submitted - review it again.")
 
 
 def _fail(reason: str) -> dict:

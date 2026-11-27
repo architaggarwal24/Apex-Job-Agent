@@ -1,6 +1,6 @@
 # Apex Job Agent
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License: Proprietary](https://img.shields.io/badge/license-proprietary-lightgrey.svg)](LICENSE)
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![Node](https://img.shields.io/badge/node-%E2%89%A520.9-green)
 
@@ -25,7 +25,7 @@ explicitly switched on auto-approval rules that the agent has to earn.
 - [Tests](#tests)
 - [Security and multi-user status](#security-and-multi-user-status)
 - [Responsible use](#responsible-use)
-- [License](#license)
+- [Licence](#licence)
 
 ## What it does
 
@@ -179,6 +179,7 @@ where API keys are stored encrypted.
 | `OPERA_EXECUTABLE_PATH`, `OPERA_USER_DATA_DIR` | | Your Opera binary and profile |
 | `BROWSER_HEADLESS`, `BROWSER_SLOW_MO` | `false`, `60` | Browser behaviour |
 | `APP_HOST`, `APP_PORT` | `127.0.0.1`, `8000` | Where the server listens |
+| `TRUSTED_PROXY_IPS` | empty | Only behind a reverse proxy: its IP(s). Empty means `X-Forwarded-For` is never trusted |
 | `APP_SECRET_KEY` | auto-generated | Session signing key (32+ random characters if you set it) |
 | `APP_ENCRYPTION_KEY` | auto-generated | Fernet key that encrypts API keys and saved site sessions |
 | `COOKIE_SECURE` | `true` | Send the session cookie over HTTPS only. Set `false` only for plain-http local use |
@@ -188,6 +189,7 @@ where API keys are stored encrypted.
 | `AUTO_SKIP_SCORE_THRESHOLD` | `30` | Auto-skip jobs scoring below this (`0` keeps everything) |
 | `MIN_DELAY_BETWEEN_APPLIES`, `MAX_DELAY_BETWEEN_APPLIES` | `45`, `120` | Random pause (seconds) between applications |
 | `SCHEDULE_TIME`, `TIMEZONE` | `09:00`, `Asia/Kolkata` | Time and zone of the daily run with `--schedule` |
+| `APEX_CLOUD_URL`, `APEX_CLOUD_ANON_KEY` | empty | Optional: your Apex account (Supabase) for syncing a job-search summary to the website. See `core/cloud.py` for exactly what is sent |
 
 If you leave the two keys unset, Apex generates `data/.session_secret` and `data/.master.key`.
 **Back up `data/.master.key`:** if you lose it, encrypted data cannot be recovered. For a real deployment, set
@@ -229,9 +231,8 @@ apex_agent/
 ├── tracking/               pipeline.py: scrape → dedupe → score → brief
 ├── server/                 FastAPI app, routes/, WebSocket and SSE, static shell for the UI
 ├── frontend/               Next.js 16 + React 19 UI (static export served by FastAPI)
-├── templates/              legacy setup page
 ├── tests/                  unittest suite and fixtures
-├── MULTI_USER_STATUS.md    what is and is not safe to share
+├── docs/                   HOW_TO_TEST, MULTI_USER_STATUS, security-audit (report + fixes)
 └── .env.example
 ```
 
@@ -241,7 +242,7 @@ apex_agent/
 python3 -m unittest discover -s tests -v
 ```
 
-The suite is plain `unittest` (about 1,500 tests) and uses real throwaway SQLite files rather than mocks. The
+The suite is plain `unittest` (about 1,700 tests) and uses real throwaway SQLite files rather than mocks. The
 HTTP-layer tests (auth gate, routes, WebSocket) need FastAPI and skip themselves without it, so run
 `pip install -r requirements.txt` first. If one of those fails, believe the test first.
 
@@ -254,10 +255,13 @@ Apex is built to run as a **private, single-owner instance**.
 - API keys and saved job-site sessions are encrypted at rest. **No job-site password is stored anywhere.**
 - Sign-up is closed after the first (owner) account. Do not set `ALLOW_SIGNUP=true`: the profile, settings and
   parts of the apply flow are still global, so a second account would see the owner's data.
-- Behind a reverse proxy, start uvicorn with `--proxy-headers` and `--forwarded-allow-ips=<proxy ip>`, and keep
-  `APP_HOST=127.0.0.1` so the proxy is the only way in. The login throttle is in-memory and per-process.
+- Client addresses come from the TCP connection only. Behind a reverse proxy, set `TRUSTED_PROXY_IPS` to the
+  proxy's address (and have it replace any client-sent `X-Forwarded-For`), and keep `APP_HOST=127.0.0.1` so the
+  proxy is the only way in. The login throttle is in-memory and per-process.
+- Every finding of the security audit is fixed and has a regression test: see
+  [`docs/security-audit/FIXES.md`](docs/security-audit/FIXES.md).
 
-[`MULTI_USER_STATUS.md`](MULTI_USER_STATUS.md) has the full list of what is done, what blocks opening sign-ups,
+[`docs/MULTI_USER_STATUS.md`](docs/MULTI_USER_STATUS.md) has the full list of what is done, what blocks opening sign-ups,
 and the threat model.
 
 ## Responsible use
@@ -266,6 +270,7 @@ Automating applications can break the terms of service of LinkedIn, Indeed and o
 be restricted or suspended as a result. That is why LinkedIn and Indeed default to `assist` mode. Use Apex on your
 own accounts, keep the daily limit modest, review what it fills in, and take responsibility for what you submit.
 
-## License
+## Licence
 
-Released under the [MIT License](LICENSE). Copyright (c) 2026 Archit Aggarwal.
+Proprietary. Copyright (c) 2026 Archit Aggarwal. All rights reserved. See [LICENSE](LICENSE) and
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the open-source components Apex uses.

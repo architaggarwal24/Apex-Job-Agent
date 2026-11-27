@@ -1,0 +1,15 @@
+/* runner/extension/popup.css */
+:root { --bg:#e9e7f3; --panel:#fff; --txt:#1d1830; --mut:#5d5873; --acc:#b8360f; --grn:#0d7553; --red:#bf3328; --bdr:#d8d4e6 }
+@media (prefers-color-scheme: dark) { :root { --bg:#15121f; --panel:#1f1b2d; --txt:#efeaf8; --mut:#a49fb8; --acc:#ff7d5e; --grn:#4fd1a5; --red:#ff8080; --bdr:#3a3450 } }
+body { margin:0; width:320px; background:var(--bg); color:var(--txt); font:14px/1.45 system-ui, sans-serif }
+header { display:flex; gap:.5rem; align-items:baseline; padding:12px 14px; background:var(--panel); border-bottom:1px solid var(--bdr) }
+header b { color:var(--acc); font-size:16px } header span { color:var(--mut) }
+main { padding:12px 14px 14px } p { margin:0 0 10px } .m { color:var(--mut); font-size:13px }
+ul { list-style:none; margin:0 0 12px; padding:0; max-height:260px; overflow:auto; background:var(--panel); border:1px solid var(--bdr); border-radius:10px }
+li { display:flex; gap:.5rem; align-items:center; padding:7px 10px; border-bottom:1px solid var(--bdr) } li:last-child { border:0 }
+li small { margin-left:auto; color:var(--mut) } li.none { color:var(--mut) }
+button { font:inherit; padding:7px 14px; border-radius:99px; border:1px solid var(--bdr); background:var(--panel); color:var(--txt); cursor:pointer }
+button.primary { background:var(--acc); border-color:var(--acc); color:#fff; font-weight:600; width:100% }
+button:disabled { opacity:.5; cursor:default }
+form { display:flex; gap:.5rem } input { flex:1; font:16px ui-monospace, monospace; letter-spacing:.15em; padding:6px 10px; border:1px solid var(--bdr); border-radius:8px; background:var(--panel); color:var(--txt) }
+.ok { color:var(--grn); margin-top:10px } .err { color:var(--red); margin-top:8px } code { font-size:12px }

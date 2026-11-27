@@ -1,7 +1,7 @@
 # core/checklist.py
 """
 core/checklist.py — the "get started" checklist on the Today page. It replaces the old
-first-run /setup page (templates/setup.html), which the Dashboard used to redirect to; the
+first-run /setup page (a server-rendered template, since removed), which the Dashboard used to redirect to; the
 Today page shows this list until every item is done.
 
     resume        a resume is on file: resume.pdf (the owner's, from the profile upload) or

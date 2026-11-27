@@ -550,11 +550,12 @@ class OrchestratorTests(Base):
         return o, profile, jid
 
     def test_by_default_an_answer_is_remembered_globally(self):
-        o, profile, jid = self.answered([("Expected CTC", "ctc", "text", [], "", True)], {"ctc": "20 LPA"})
+        o, profile, jid = self.answered([("Expected CTC", "expected_ctc_lpa", "text", [], "", True)],
+                                        {"expected_ctc_lpa": "20 LPA"})
         (e,) = self.alice.entries()
         self.assertEqual((e["question_raw"], e["answer"], e["scope"], e["company"], e["policy"], e["source"]),
                          ("Expected CTC", "20 LPA", "global", "", "always", "user"))
-        self.assertEqual(profile.set_many_calls, [{"ctc": "20 LPA"}], "the existing profile write is unchanged")
+        self.assertEqual(profile.set_many_calls, [{"expected_ctc_lpa": "20 LPA"}], "a correctable fact updates the profile")
         self.assertEqual(profile.resolve_calls, [(1, "20 LPA", True)])
         self.assertEqual(o.session.application_answers, {"expected ctc": "20 LPA"})
         self.assertEqual(self.jobs.get_stage(jid), "ready_for_review")
@@ -588,12 +589,26 @@ class OrchestratorTests(Base):
         self.assertEqual(scopes, {"Why do you want to join Acme?": ("global", ""),
                                   "Expected CTC": ("company", "Acme Corp")})
 
+    def test_an_answer_never_rewrites_work_authorization_or_identity_in_the_profile(self):
+        # The key comes from the job page: a US employer's "authorized to work?" is not
+        # the profile's India answer, and an LLM-chosen key must not reach identity fields.
+        fields = [("Are you authorized to work in the US?", "authorized_to_work", "select", ["Yes", "No"], "", True),
+                  ("Do you require sponsorship?", "require_sponsorship", "select", ["Yes", "No"], "", True),
+                  ("Contact email for this role", "email", "text", [], "", True)]
+        o, profile, jid = self.answered(fields, {"authorized_to_work": "No", "require_sponsorship": "Yes",
+                                                 "email": "other@example.com"})
+        self.assertEqual(profile.set_many_calls, [{}], "no master profile fact was changed")
+        self.assertEqual([c[2] for c in profile.resolve_calls], [False, False, False])
+        self.assertEqual(o.session.application_answers["require sponsorship"], "Yes",
+                         "the answer still counts for this application")
+
     def test_remember_once_uses_the_answer_here_and_stores_it_nowhere(self):
-        fields = [("Referral code", "ref", "text", [], "", True), ("Expected CTC", "ctc", "text", [], "", True)]
-        o, profile, jid = self.answered(fields, {"ref": "ABC123", "ctc": "20 LPA"},
+        fields = [("Referral code", "ref", "text", [], "", True),
+                  ("Expected CTC", "expected_ctc_lpa", "text", [], "", True)]
+        o, profile, jid = self.answered(fields, {"ref": "ABC123", "expected_ctc_lpa": "20 LPA"},
                                         remember={"ref": "once", "default": "global"})
         self.assertEqual([e["question_raw"] for e in self.alice.entries()], ["Expected CTC"])
-        self.assertEqual(profile.set_many_calls, [{"ctc": "20 LPA"}], "a once answer never reaches the profile")
+        self.assertEqual(profile.set_many_calls, [{"expected_ctc_lpa": "20 LPA"}], "a once answer never reaches the profile")
         self.assertEqual(profile.resolve_calls, [(1, "ABC123", False), (2, "20 LPA", True)])
         self.assertEqual(o.session.application_answers, {"referral code": "ABC123", "expected ctc": "20 LPA"})
         self.assertEqual(self.seen[-1][0], ("Referral code", "ABC123", False), "this application's refill still has it")

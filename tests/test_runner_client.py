@@ -1186,7 +1186,7 @@ class CtrlCTests(Base):
     def test_the_command_line_exits_zero_on_ctrl_c(self):
         self.queue(make_task())
         self.server.on_result = lambda task_id, data: os.kill(os.getpid(), signal.SIGINT)
-        with mock.patch.object(R, "launch", lambda profile: self.browser()), \
+        with mock.patch.object(R, "launch", lambda profile, *a, **k: self.browser()), \
                 mock.patch.object(R, "run_pass", self.fake_pass), \
                 mock.patch.object(R.threading.Timer, "start", lambda self_: None):
             code = R.main(["--server", self.server.url, "--token", FakeServer.TOKEN, "--profile-dir", str(self.dir / "p")])
@@ -1344,8 +1344,11 @@ class HttpBackendTests(Base):
 
     def test_the_profile_the_command_line_opens_is_the_one_it_was_given(self):
         opened = []
-        with mock.patch.object(R, "launch", lambda profile: opened.append(profile) or self.browser()), \
-                mock.patch.object(R.Runner, "run", lambda self_: (self_.browser().__enter__(), 0)[1]):
+        from runner import browsers
+        builtin = {**browsers.BUILTIN, "note": ""}
+        with mock.patch.object(R, "launch", lambda profile, headless, executable=None, debug_port=None: opened.append(profile) or self.browser()), \
+                mock.patch.object(R.BrowserChooser, "pick", lambda self_, config: builtin), \
+                mock.patch.object(R.Runner, "run", lambda self_: (self_.chooser.open({}, lambda *a: None).__enter__(), 0)[1]):
             R.main(["--server", "https://x.example", "--token", "t", "--profile-dir", "~/my-profile"])
             R.main(["--server", "https://x.example", "--token", "t"])
         self.assertEqual(opened, [Path("~/my-profile").expanduser(), R.DEFAULT_PROFILE])
@@ -1380,6 +1383,10 @@ class Settings:
 class LocalBackendTests(Base):
     def setUp(self):
         super().setUp()
+        from db.settings_db import SettingsDB
+        saved = SettingsDB._instance                      # the hub reads which browser / whether the agent is on
+        SettingsDB._instance = SettingsDB(path=self.dir / "settings.db")
+        self.addCleanup(setattr, SettingsDB, "_instance", saved)
         self.path = self.dir / "jobs.db"
         self.shots_dir = self.dir / "server-shots"
         self.profile_db = FakeProfileDB()

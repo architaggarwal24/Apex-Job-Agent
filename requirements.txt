@@ -11,6 +11,8 @@ google-generativeai>=0.7.0  # gemini
 
 # Browser automation
 playwright>=1.40.0
+# The browser agent on the runner (runner/agent.py); without it the built-in form filler is used
+browser-use>=0.13.0
 
 # Job-board search without a login (LinkedIn guest search, Indeed's job API, Naukri's search API)
 python-jobspy>=1.4.1

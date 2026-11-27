@@ -98,13 +98,8 @@ def _install_auth_gate(app: FastAPI, ui_dir: Path | None) -> None:
 def create_app(ui_dir: Path | None = DEFAULT_UI_DIR) -> FastAPI:
     app = FastAPI(title="Apex Job Agent", version="3.0.0")
 
-    static_dir = ROOT / "static"
-    static_dir.mkdir(exist_ok=True)
-    app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
-
-    ss_dir = ROOT / "data" / "screenshots"
-    ss_dir.mkdir(parents=True, exist_ok=True)
-    app.mount("/screenshots", StaticFiles(directory=str(ss_dir)), name="screenshots")
+    # Screenshots of filled-in forms are personal data: served by a route that checks
+    # the job is the caller's (server/routes/apply.py), never by a plain static mount.
 
     from server.routes.onboarding  import router as on_router
     from server.routes.jobs        import router as jobs_router
@@ -128,13 +123,16 @@ def create_app(ui_dir: Path | None = DEFAULT_UI_DIR) -> FastAPI:
     from server.routes.sources     import router as sources_router
     from server.routes.views       import router as views_router
     from server.routes.auth        import router as auth_router
+    from server.routes.cloud       import router as cloud_router
     from server.websocket          import router as ws_router
 
     for r in [auth_router, on_router, jobs_router, apply_router,
               track_router, apps_router, review_router, queue_router, bank_router, autonomy_router,
-              kits_router, assist_router, follow_ups_router, prep_router, analytics_router, notifications_router, runner_router, runner_tokens_router, gw_router, settings_router, sources_router, views_router, ws_router]:
+              kits_router, assist_router, follow_ups_router, prep_router, analytics_router, notifications_router, runner_router, runner_tokens_router, gw_router, settings_router, sources_router, views_router, cloud_router, ws_router]:
         app.include_router(r)
 
     served = _install_ui(app, ui_dir)      # must come after the routers (catch-all mount)
     _install_auth_gate(app, served)
+    from server.routes.runner import RunnerUploadGuard
+    app.add_middleware(RunnerUploadGuard)   # outermost: runs before any body is read (see there)
     return app

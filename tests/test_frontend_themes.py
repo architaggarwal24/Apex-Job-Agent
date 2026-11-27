@@ -122,7 +122,7 @@ class ThemeStructureTests(unittest.TestCase):
 
     def test_one_is_light_and_one_is_dark(self):
         self.assertLess(lum(col("dark", "--bg")), 0.02)
-        self.assertGreater(lum(col("light", "--bg")), 0.75)          # a tinted (lavender) page, still clearly light
+        self.assertGreater(lum(col("light", "--bg")), 0.75)          # warm paper, clearly light
 
     def test_no_leftover_theme_rules(self):
         for gone in ("graphite", "paper", "terminal", "glass", "brutal"):

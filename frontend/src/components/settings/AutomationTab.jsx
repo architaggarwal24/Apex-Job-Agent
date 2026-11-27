@@ -7,7 +7,9 @@
 //   How many a day         quality_first ("careful mode"), daily_apply_limit, auto_skip_score_threshold
 //   Who submits            apply_mode (auto = the agent fills, you approve; assist = you apply),
 //                          apply_mode_overrides (per kind of site, under "Different for some kinds of site")
-//   Where it runs          executor (runner | auto | server)
+//   Where it runs          executor (runner | auto | server); which browser the runner opens:
+//                          runner_browser, runner_browser_path (lib/browserPick.js has the words,
+//                          from what each runner reported: GET /api/settings/runner-tokens)
 //   Practice mode & pace   dry_run, min/max_delay_between_applies
 //   AI job scoring         enable_llm_scoring
 //   Skip these             company_blacklist, min_salary_lpa
@@ -19,6 +21,7 @@
 import { useEffect, useState } from 'react'
 import { api, send } from '@/lib/api'
 import { Msg, Section, Toggle } from './AutomationParts'
+import { BROWSER_OPTIONS, customVerdict, installedSomewhere, optionNote, reporting } from '@/lib/browserPick'
 
 // One group of plain settings, saved together through POST /api/settings (owner-only there too).
 export function useSettingsForm(settings, keys, reload) {
@@ -98,12 +101,22 @@ export function ApplyModes({ settings, reload, owner, siteTypes }) {
 }
 
 // Where the browser runs (setting `executor`): here, your own computer (the runner), or
-// your computer when its runner is online.
+// your computer when its runner is online. And which browser the runner opens there.
 export function Executor({ settings, reload, owner }) {
-  const f = useSettingsForm(settings, ['executor'], reload)
-  const opts = [['runner', 'My computer', 'Your own browser and logins, in a window you can watch (needs the runner below)'],
+  const f = useSettingsForm(settings, ['executor', 'runner_browser', 'runner_browser_path'], reload)
+  const [tokens, setTokens] = useState(null)
+  useEffect(() => {
+    if (!owner) return
+    const load = () => api('/api/settings/runner-tokens').then(r => setTokens(r.tokens)).catch(() => {})
+    load(); const t = setInterval(load, 15000); return () => clearInterval(t)
+  }, [owner, settings])
+  const runners = reporting(tokens)
+  const opts = [['runner', 'My computer', 'Your own browser, in a window you can watch (needs the runner below)'],
                 ['auto', 'My computer when it is on, else this server', 'Falls back to the server when no runner is online'],
                 ['server', 'This server', 'A browser on the machine Apex runs on']]
+  const pick = f.v.runner_browser || 'default'
+  const verdict = customVerdict(f.v.runner_browser_path, settings?.runner_browser_path, runners)
+  const blocked = pick === 'custom' && (verdict.kind === 'bad' || verdict.kind === 'empty')
   return (
     <Section id="executor" title="Where it runs" owner={owner} hint="Which computer opens the job site and fills the form.">
       <div className="choice" role="radiogroup" aria-label="Where it runs">
@@ -113,7 +126,26 @@ export function Executor({ settings, reload, owner }) {
             <span><b>{l}</b><small>{h}</small></span>
           </label>))}
       </div>
-      <div className="row auto-save"><button className="btn primary" disabled={!f.dirty.length} onClick={() => f.save()}>Save</button><Msg m={f.m} /></div>
+      {f.v.executor !== 'server' && <div className="bpick" data-browser-picker>
+        <h3>Which browser on your computer</h3>
+        <p className="m">It opens with an Apex profile of its own, so your everyday windows and tabs are never touched.
+          The first time, log in to your job sites in that window; it stays logged in.</p>
+        {!runners.length && <p className="m" data-no-report>Start the runner once and this list shows which browsers each computer has.</p>}
+        <div className="bpick-grid" role="radiogroup" aria-label="Browser">
+          {BROWSER_OPTIONS.map(([id, label]) => (
+            <label key={id} className={`bpick-it ${pick === id ? 'on' : ''} ${installedSomewhere(id, runners) ? '' : 'missing'}`} data-browser={id}>
+              <input type="radio" name="runner_browser" value={id} checked={pick === id} onChange={() => f.set('runner_browser', id)} />
+              <span><b>{label}</b>{optionNote(id, runners) && <small>{optionNote(id, runners)}</small>}</span>
+            </label>))}
+        </div>
+        {pick === 'custom' && <div className="fg bpick-custom">
+          <label htmlFor="a-bpath">The browser's program</label>
+          <input id="a-bpath" className="in" value={f.v.runner_browser_path} onChange={e => f.set('runner_browser_path', e.target.value)}
+                 placeholder="C:\Apps\Thorium\thorium.exe" spellCheck={false} autoComplete="off" />
+          <div className={`bverdict ${verdict.kind}`} data-verdict={verdict.kind}>{verdict.text}</div>
+        </div>}
+      </div>}
+      <div className="row auto-save"><button className="btn primary" disabled={!f.dirty.length || blocked} onClick={() => f.save()}>Save</button><Msg m={f.m} /></div>
     </Section>
   )
 }

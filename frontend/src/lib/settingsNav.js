@@ -4,11 +4,11 @@
 // this list). A page is opened with /settings?s=<page>, one of its folds with &open=<fold>.
 //
 //   Start here     the four things to set, in order
-//   AI model       providers · AI job scoring
+//   AI model       providers · browser agent · AI job scoring
 //   Job search     job boards · job feeds · company boards · API keys
 //   Applying       who submits · practice & pace · how many a day · skip these · answers ·
 //                  resumes · where it runs · job-site logins · auto-submit (advanced)
-//   You & alerts   appearance · account · notifications
+//   You & alerts   appearance · account · Apex account & sync · notifications
 //
 // The old one-section links (?s=providers, ?s=logins, …) still land on the right fold.
 // Plain JS for Node tests.
@@ -22,12 +22,12 @@ export const SETTINGS_PAGES = [
 
 export const SETTINGS_FOLDS = {
   start: [],
-  ai: [['providers', 'AI providers'], ['scoring', 'AI job scoring']],
+  ai: [['providers', 'AI providers'], ['agent', 'Browser agent'], ['scoring', 'AI job scoring']],
   search: [['boards', 'Job boards'], ['sources', 'Job feeds'], ['companies', 'Company boards'], ['keys', 'API keys & Apify']],
   applying: [['modes', 'Who submits'], ['pace', 'Practice mode & pace'], ['limits', 'How many a day'], ['skip', 'Skip these'],
              ['answers', 'Answer bank'], ['resumes', 'Resumes'], ['runner', 'Where it runs'], ['logins', 'Job-site logins'],
              ['autonomy', 'Auto-submit (advanced)']],
-  you: [['appearance', 'Appearance'], ['account', 'Account'], ['notifications', 'Notifications']],
+  you: [['appearance', 'Appearance'], ['account', 'Account'], ['cloud', 'Apex account & sync'], ['notifications', 'Notifications']],
 }
 
 // The old section keys (and any fold key) -> [page, fold].

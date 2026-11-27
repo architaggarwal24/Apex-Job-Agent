@@ -13,7 +13,8 @@ is stored (a high-entropy random token needs no slow hash, and the digest
 cannot be turned back into the token), so neither a database leak nor this API
 can show it again. A token belongs to ONE user and can only ever act as them.
 It can be revoked, which stops it at once, and it records when it was last
-seen - that is how the `auto` executor knows a runner is there.
+seen - that is how the `auto` executor knows a runner is there - and which
+browsers its runner found on that computer (for the browser picker in Settings).
 authenticate() is the single place that looks a token up without knowing the
 user (it is how the user is learnt); everything after it is scoped by user_id.
 
@@ -76,7 +77,8 @@ RUNNER_DDL = (
         token_hash   TEXT NOT NULL UNIQUE,
         created_at   REAL NOT NULL,
         last_seen_at REAL NOT NULL DEFAULT 0,
-        revoked_at   REAL NOT NULL DEFAULT 0
+        revoked_at   REAL NOT NULL DEFAULT 0,
+        browsers     TEXT NOT NULL DEFAULT ''
     )""",
     "CREATE INDEX IF NOT EXISTS idx_runner_tokens_user ON runner_tokens(user_id, id)",
     """CREATE TABLE IF NOT EXISTS runner_tasks (
@@ -95,7 +97,9 @@ RUNNER_DDL = (
         finished_at   REAL NOT NULL DEFAULT 0,
         outcome       TEXT NOT NULL DEFAULT '',
         event_count   INTEGER NOT NULL DEFAULT 0,
-        screenshots   TEXT NOT NULL DEFAULT '[]'
+        screenshots   TEXT NOT NULL DEFAULT '[]',
+        llm_calls     INTEGER NOT NULL DEFAULT 0,
+        llm_cost      REAL NOT NULL DEFAULT 0
     )""",
     "CREATE INDEX IF NOT EXISTS idx_runner_tasks_user ON runner_tasks(user_id, status, created_at)",
     "CREATE INDEX IF NOT EXISTS idx_runner_tasks_job  ON runner_tasks(user_id, job_id, status)",
@@ -121,7 +125,8 @@ def _token_public(r, now: float | None = None) -> dict:
     return {"id": r["id"], "label": r["label"], "created_at": iso(r["created_at"]),
             "last_seen_at": iso(r["last_seen_at"]), "revoked_at": iso(r["revoked_at"]),
             "active": not r["revoked_at"],
-            "online": not r["revoked_at"] and bool(r["last_seen_at"]) and r["last_seen_at"] >= now - SEEN_WINDOW_SECONDS}
+            "online": not r["revoked_at"] and bool(r["last_seen_at"]) and r["last_seen_at"] >= now - SEEN_WINDOW_SECONDS,
+            "browsers": json.loads(r["browsers"]) if r["browsers"] else None}
 
 
 def _task(r) -> dict:
@@ -130,7 +135,7 @@ def _task(r) -> dict:
             "claimed_by": r["claimed_by"], "claimed_at": r["claimed_at"], "lease_until": r["lease_until"],
             "created_at": r["created_at"], "expires_at": r["expires_at"], "finished_at": r["finished_at"],
             "outcome": r["outcome"], "event_count": r["event_count"],
-            "screenshots": json.loads(r["screenshots"])}
+            "screenshots": json.loads(r["screenshots"]), "llm_calls": r["llm_calls"], "llm_cost": r["llm_cost"]}
 
 
 class _Db:
@@ -140,6 +145,13 @@ class _Db:
         with self._conn() as c:
             for ddl in RUNNER_DDL:
                 c.execute(ddl)
+            cols = {r["name"] for r in c.execute("PRAGMA table_info(runner_tokens)")}
+            if "browsers" not in cols:              # a database from before the browser picker
+                c.execute("ALTER TABLE runner_tokens ADD COLUMN browsers TEXT NOT NULL DEFAULT ''")
+            cols = {r["name"] for r in c.execute("PRAGMA table_info(runner_tasks)")}
+            for col, ddl in (("llm_calls", "INTEGER NOT NULL DEFAULT 0"), ("llm_cost", "REAL NOT NULL DEFAULT 0")):
+                if col not in cols:                 # a database from before the browser agent
+                    c.execute(f"ALTER TABLE runner_tasks ADD COLUMN {col} {ddl}")
 
     @contextmanager
     def _conn(self):
@@ -221,13 +233,29 @@ class RunnerTokenStore(_Db):
                 return False
             c.execute("UPDATE runner_tokens SET revoked_at=? WHERE id=? AND user_id=? AND revoked_at=0",
                       (now if now is not None else time.time(), token_id, self.user_id))
+            # Whatever this token holds goes back to the sweep at once: a lapsed lease
+            # re-queues an apply/refill and parks a submit as lost (never re-run blind).
+            c.execute("UPDATE runner_tasks SET lease_until=0 WHERE user_id=? AND claimed_by=? AND status='claimed'",
+                      (self.user_id, token_id))
         return True
+
+    def is_live(self, token_id: int) -> bool:
+        """True while this user's token exists and is not revoked."""
+        with self._conn() as c:
+            return c.execute("SELECT 1 FROM runner_tokens WHERE id=? AND user_id=? AND revoked_at=0",
+                             (token_id, self.user_id)).fetchone() is not None
 
     def touch(self, token_id: int, now: float | None = None) -> None:
         """Mark one of this user's live tokens as seen (a runner waiting in a long poll)."""
         with self._conn() as c:
             c.execute("UPDATE runner_tokens SET last_seen_at=? WHERE id=? AND user_id=? AND revoked_at=0",
                       (now if now is not None else time.time(), token_id, self.user_id))
+
+    def set_browsers(self, token_id: int, report: dict) -> None:
+        """What this user's runner found on its computer (applier/browser_choice.clean_report, already checked)."""
+        with self._conn() as c:
+            c.execute("UPDATE runner_tokens SET browsers=? WHERE id=? AND user_id=? AND revoked_at=0",
+                      (json.dumps(report), token_id, self.user_id))
 
     def seen_recently(self, now: float | None = None, window: float = SEEN_WINDOW_SECONDS) -> bool:
         """Has one of this user's live tokens been used in the last `window` seconds?"""
@@ -283,6 +311,28 @@ class RunnerTaskStore(_Db):
                           "ORDER BY created_at LIMIT 1", (self.user_id, job_id)).fetchone()
         return _task(r) if r else None
 
+    def last_for(self, job_id: str) -> dict | None:
+        """The newest task of any status for one of this user's applications."""
+        with self._conn() as c:
+            r = c.execute("SELECT * FROM runner_tasks WHERE user_id=? AND job_id=? ORDER BY created_at DESC, rowid DESC LIMIT 1",
+                          (self.user_id, job_id)).fetchone()
+        return _task(r) if r else None
+
+    def count_open_real_submits(self) -> int:
+        """Submit tasks waiting for or held by a runner that will really send an
+        application (not dry runs). They count toward the daily cap before they run."""
+        with self._conn() as c:
+            rows = c.execute("SELECT params FROM runner_tasks WHERE user_id=? AND kind='submit' "
+                             "AND status IN ('queued','claimed')", (self.user_id,)).fetchall()
+        n = 0
+        for r in rows:
+            try:
+                dry = bool(json.loads(r["params"] or "{}").get("dry_run", False))
+            except (ValueError, AttributeError):
+                dry = False
+            n += 0 if dry else 1
+        return n
+
     def has_open_task(self, job_id: str) -> bool:
         return self.open_task_for(job_id) is not None
 
@@ -294,18 +344,27 @@ class RunnerTaskStore(_Db):
             rows = c.execute(sql + " ORDER BY created_at, rowid", args).fetchall()
         return [_task(r) for r in rows]
 
-    def claim(self, token_id: int, now: float, lease: float = LEASE_SECONDS) -> dict | None:
+    def claim(self, token_id: int, now: float, lease: float = LEASE_SECONDS, kinds=None) -> dict | None:
         """Hand the OLDEST queued task of this user to `token_id`, atomically
-        (two runners can never get the same one). None if nothing is queued."""
+        (two runners can never get the same one). None if nothing is queued.
+        `kinds` limits it to those kinds (a runner with its tabs full takes only submits)."""
+        kinds = [k for k in (kinds or KINDS) if k in KINDS]
+        if not kinds:
+            return None
         with self._conn() as c:
             c.execute("BEGIN IMMEDIATE")
-            r = c.execute("SELECT * FROM runner_tasks WHERE user_id=? AND status='queued' "
-                          "ORDER BY created_at, rowid LIMIT 1", (self.user_id,)).fetchone()
+            r = c.execute(f"SELECT * FROM runner_tasks WHERE user_id=? AND status='queued' AND kind IN ({','.join('?' * len(kinds))}) "
+                          "ORDER BY created_at, rowid LIMIT 1", (self.user_id, *kinds)).fetchone()
             if r is None:
                 return None
-            c.execute("UPDATE runner_tasks SET status='claimed', claimed_by=?, claimed_at=?, lease_until=?, "
-                      "attempts=attempts+1 WHERE id=? AND user_id=? AND status='queued'",
-                      (token_id, now, now + lease, r["id"], self.user_id))
+            # The token must still be live at the moment of the claim: a revocation
+            # committed while a long poll was waiting can never hand out a task.
+            done = c.execute("UPDATE runner_tasks SET status='claimed', claimed_by=?, claimed_at=?, lease_until=?, "
+                             "attempts=attempts+1 WHERE id=? AND user_id=? AND status='queued' AND EXISTS "
+                             "(SELECT 1 FROM runner_tokens WHERE id=? AND user_id=? AND revoked_at=0)",
+                             (token_id, now, now + lease, r["id"], self.user_id, token_id, self.user_id)).rowcount
+            if not done:
+                return None
             return _task(c.execute("SELECT * FROM runner_tasks WHERE id=?", (r["id"],)).fetchone())
 
     def renew(self, task_id: str, token_id: int, now: float, lease: float = LEASE_SECONDS) -> bool:
@@ -335,6 +394,12 @@ class RunnerTaskStore(_Db):
             r = c.execute("SELECT event_count FROM runner_tasks WHERE id=? AND user_id=?",
                           (task_id, self.user_id)).fetchone()
         return r["event_count"] if r else 0
+
+    def add_llm(self, task_id: str, cost: float) -> None:
+        """One more AI call for the browser agent on this task, and what it cost (estimated, USD)."""
+        with self._conn() as c:
+            c.execute("UPDATE runner_tasks SET llm_calls=llm_calls+1, llm_cost=llm_cost+? WHERE id=? AND user_id=?",
+                      (max(0.0, float(cost)), task_id, self.user_id))
 
     def add_screenshot(self, task_id: str, path: str) -> int:
         """Record a stored screenshot against the task; how many it has now."""

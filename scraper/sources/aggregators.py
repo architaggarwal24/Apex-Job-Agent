@@ -29,7 +29,7 @@ import re
 import xml.etree.ElementTree as ET
 
 from scraper.sources.ats import parse_url
-from scraper.sources.base import SourceError, clean, html_to_text, iso_date, job, keep, salary_text
+from scraper.sources.base import SourceError, clean, html_to_text, job, keep, salary_text
 
 
 def _dedup(jobs):

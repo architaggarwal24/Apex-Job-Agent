@@ -72,12 +72,15 @@ def parse(pdf_path: Path | None = None) -> dict:
         return _regex_fallback(text)
 
 
+MAX_PAGES = 6
+
+
 def _extract_text(path: Path) -> str:
     try:
         import pdfplumber
         pages = []
         with pdfplumber.open(str(path)) as pdf:
-            for page in pdf.pages:
+            for page in pdf.pages[:MAX_PAGES]:      # a resume is a few pages; bound the work
                 t = page.extract_text()
                 if t:
                     pages.append(t)

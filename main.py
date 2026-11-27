@@ -184,8 +184,15 @@ def start_server(dev_ui: bool = False):
     logger.info(f"Dry run: {cfg.DRY_RUN}")
     logger.info("Press Ctrl+C to stop.")
 
+    # proxy_headers=False: never take the client address from X-Forwarded-For. uvicorn
+    # trusts it from loopback by default, and the --dev-ui Next proxy relays the
+    # client's own header from loopback, which let a client pick its login-throttle
+    # identity. Behind a real reverse proxy, set TRUSTED_PROXY_IPS to that proxy.
+    trusted = os.getenv("TRUSTED_PROXY_IPS", "").strip()
     config = uvicorn.Config(app, host=cfg.APP_HOST, port=cfg.APP_PORT,
-                            log_level="warning")
+                            log_level="warning",
+                            proxy_headers=bool(trusted),
+                            forwarded_allow_ips=trusted or None)
     # main.py's _signal_handler keeps Ctrl+C: uvicorn's own handler would wait forever for
     # the live-updates stream to close (core/shutdown.make_server).
     server = make_server(config)

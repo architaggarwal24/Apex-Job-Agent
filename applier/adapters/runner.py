@@ -131,7 +131,7 @@ def run_iteration2(adapter: Adapter, page, job: dict, profile: dict, missing_key
 
 
 def run_submit(adapter: Adapter, page, job: dict, profile: dict, corrections=None, emit=None,
-               dry_run: bool = False, answers=None, resume_path=None) -> dict:
+               dry_run: bool = False, answers=None, resume_path=None, approved=None) -> dict:
     """Open, fill and submit. With dry_run the form is filled and the submit
     button only looked for, never clicked. See universal.run_submit."""
     failure = _open(adapter, page, job, emit, again=True)
@@ -150,6 +150,9 @@ def run_submit(adapter: Adapter, page, job: dict, profile: dict, corrections=Non
         U._log(emit, "DRY RUN — submit button found but NOT clicked. No application was sent.", warn=True)
         return {"success": found, "screenshots": screenshots, "error": "", "dry_run": True}
 
+    drift = U.unreviewed_fields(analysis, approved)
+    if drift:
+        return U.changed_since_review(drift)
     adapter.submit(page, dry_run=False)                      # the one irreversible step
     _wait(AFTER_SUBMIT)
     shot = U._screenshot(page, job["job_id"], "submitted")

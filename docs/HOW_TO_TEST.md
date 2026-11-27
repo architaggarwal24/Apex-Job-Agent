@@ -144,7 +144,7 @@ Set `ALLOW_SIGNUP=true` in `.env`, restart, sign up a second user in a private w
 
 ## 3. Settings
 
-Five pages in a left menu: **Start here** · **AI model** (AI providers, AI job scoring) · **Job search** (Job boards, Job feeds, Company boards, API keys & Apify — checks under §4) · **Applying** (Who submits, Practice mode & pace, How many a day, Skip these, Answer bank, Resumes, Where it runs, Job-site logins, Auto-submit (advanced)) · **You & alerts** (Appearance, Account, Notifications). Each page is a column of folds; a closed fold shows its title and one line saying what is set now (e.g. "Practice mode ON — nothing is sent · waits 45–120 s", "2 companies blocked · under ₹12.5 LPA skipped"); the ones worth a look carry a green note ("Recommended: you approve", "Try practice mode first", "Advanced"). Every setting is in exactly one fold.
+Five pages in a left menu: **Start here** · **AI model** (AI providers, Browser agent, AI job scoring) · **Job search** (Job boards, Job feeds, Company boards, API keys & Apify — checks under §4) · **Applying** (Who submits, Practice mode & pace, How many a day, Skip these, Answer bank, Resumes, Where it runs, Job-site logins, Auto-submit (advanced)) · **You & alerts** (Appearance, Account, Notifications). Each page is a column of folds; a closed fold shows its title and one line saying what is set now (e.g. "Practice mode ON — nothing is sent · waits 45–120 s", "2 companies blocked · under ₹12.5 LPA skipped"); the ones worth a look carry a green note ("Recommended: you approve", "Try practice mode first", "Advanced"). Every setting is in exactly one fold.
 
 - [ ] `/settings` opens **Start here**: four numbered steps, each ticked when done — 1 Choose the AI model ("Using <provider> / <model>. Not tested yet — press Test on its card." → **Open AI providers**), 2 Add your resume and details (what is missing, → **Open Profile**), 3 Say what to search for (job titles and places typed right there → Save → the step ticks), 4 Decide who sends applications (in words, → **Change who submits** / **Change where it runs**). Below: "Everything else is optional" with a card per page.
 - [ ] Clicking a fold opens it (one at a time) and the URL becomes `/settings/?s=<page>&open=<fold>` (e.g. `?s=applying&open=pace`); clicking it again closes it. Reloading or pasting the URL opens the same fold; an unknown `?s=` opens Start here. Old links still land: `?s=providers` → AI model › AI providers, `?s=agent` → Applying › Practice mode & pace, `?s=logins`, `?s=keys`, `?s=runner`, `?s=notifications` likewise.
@@ -174,7 +174,14 @@ Five pages in a left menu: **Start here** · **AI model** (AI providers, AI job 
 - [ ] A base URL pointing at a link-local/metadata address (e.g. `http://169.254.169.254`) is refused; loopback and LAN addresses are allowed on purpose (Ollama, LM Studio).
 - [ ] [2ND] The second account can open this section but Save returns the 403 message.
 
-### 3.3 AI model → AI job scoring [OWNER]
+### 3.3 AI model → Browser agent [OWNER]
+
+- [ ] Under every provider's model a line says whether it can drive the browser agent: a green **vision** chip + "Sees pages · good for the browser agent" (gpt-4o, gpt-4.1, Claude, Gemini 2/3…), yellow "can drive the browser agent, may miss things on long forms" (gpt-4o-mini, qwen2.5-vl, Llama 4…), grey **text only** + red "it cannot see pages" (deepseek-v3.2, qwen3:8b…), or "Not on the known list · press Test agent to check".
+- [ ] **Test agent** (on a provider card, or in the Browser agent fold) [LLM]: the server takes a real browser screenshot of a small form and asks the model three things about it in a fixed JSON shape. A seeing model → the line turns into "✓ Agent test passed · Read the form correctly … in N s"; a text-only one → "✗ Agent test failed · … misread …" or "did not answer in the agent's JSON format". The result belongs to that provider + model only.
+- [ ] **Browser agent** fold: Provider (default "Same as above (<active>)", else any set-up provider), Model (empty = that provider's model), the same badge, Test agent, and "Stop an application after (US$ of AI use)" (default 0.25, 0.01–5; outside → 400). Summary: "Same as above (deepseek-ai/deepseek-v3.2) · stops at $0.25 per application" or "Uses <provider> / <model> · …". A model not on the price list says its cost is estimated high on purpose.
+- [ ] The agent's AI calls go through the server: `POST /api/runner/llm/chat/completions` with the runner token and `X-Apex-Task: <a task this runner holds>` (OpenAI chat-completions shape). No header → 400; a task it does not hold → 409/404; a session cookie → 401; streaming or a linked (non-inline) image → 400. The provider gets the saved key and the agent's model, never the runner token; the runner never gets the key. Each task stops after 80 calls or its dollar cap (429, "…reached its AI budget of $0.25…").
+
+### 3.3b AI model → AI job scoring [OWNER]
 
 - [ ] "Score new jobs with the AI" (default off). Summary: "Off: jobs get the instant keyword match only" / "On: the AI scores each new job". Save → "Saved 1 setting".
 
@@ -197,6 +204,8 @@ Each fold has its own Save and shows its result inline.
 
 **Where it runs** (with the runner tokens)
 - [ ] Three cards: My computer (recommended) / My computer when it is on, else this server / This server (`executor` runner / auto / server). Save → summary follows.
+- [ ] With My computer (or the fallback) picked, **Which browser on your computer** appears: Default browser, Google Chrome, Microsoft Edge, Opera, Brave, Dia, Comet, Add your browser (`runner_browser`). Before any runner has started it says "Start the runner once…"; afterwards each option says "Installed on <token label>" / "Not found on …", and Default says what that computer's default is ("Laptop: Firefox — can't be driven, so Google Chrome is used"). The list refreshes every 15 s.
+- [ ] Add your browser → a path box (`runner_browser_path`). A Firefox / Safari / Zen… path is explained at once ("… is not Chromium-based, so the agent cannot drive it") and Save stays disabled. Another path → Save → within half a minute the runner's check shows ("Laptop: Chromium-based — ready", or why not). Bad values over the API are refused (`runner_browser` = firefox → 400; a path with a line break or over 400 characters → 400). The summary reads "On your own computer · Edge".
 
 **Auto-submit (advanced)**
 - [ ] Kill switch is OFF by default ("OFF - everything waits for you"). Toggle → "Autonomy is ON".
@@ -239,6 +248,10 @@ Each fold has its own Save and shows its result inline.
 - [ ] Effect is checked in §5.2 preflight.
 
 ### 3.5 Applying → Job-site logins
+
+- [ ] **On your computer: bring your logins**: "Download the extension" gives `apex-bring-my-logins.zip`. Unzip; Chrome/Edge/Opera/Brave/Dia/Comet: `chrome://extensions` → Developer mode → Load unpacked → the folder; Firefox: `about:debugging` → Load Temporary Add-on → `manifest.json`.
+- [ ] Start the runner: it prints "Bring my logins: … enter the code 123 456 (valid 15 minutes…)". Click the extension icon: without a runner it says "The Apex runner is not running on this computer"; with one it asks for the code (a wrong one → "wrong or old code"), then lists the job sites with "logged in" / "not logged in here". **Copy my logins to Apex** → "Copied your logins for linkedin.com, … The Apex browser has them within half a minute." The runner's next application opens already logged in.
+- [ ] Only job sites are copied (Google, mail… never); a web page cannot talk to the helper (it answers only on 127.0.0.1, and only to the extension); the values are never in the runner's log; nothing goes to the server. `--no-logins-bridge` turns the helper off.
 
 - [ ] Rows LinkedIn / Indeed / Naukri with a status dot: grey not logged in, green logged in ("Session saved Nh ago"), yellow expired, red unknown.
 - [ ] After a pipeline run where you logged in (§4) the row turns green.
@@ -392,12 +405,29 @@ Turn on **Dry Run** first (§3.3) so nothing is sent.
 
 ## 7. Runner (apply from your own computer) [BROWSER]
 
+**The easy way (Windows):** Settings → Applying → Where it runs → **Set up this computer**:
+- [ ] Get ApexRunner.exe: push the project to GitHub and tag a release (`git tag v1.0.0 && git push --tags`); the **Build ApexRunner.exe** workflow (Actions tab) builds it on Windows and attaches it to the release; paste `https://github.com/<you>/<repo>/releases/latest/download/ApexRunner.exe` into the link box → Save link → it becomes a **Download ApexRunner.exe** button. ("Run workflow" by hand gives the exe as a build artifact instead.) A bad link (http://, spaces) → 400.
+- [ ] Type a computer name → **Download sign-in file** → `apex-runner.json` (this site's address + a NEW token; the token appears in Runner tokens under that name and nowhere else).
+- [ ] Put both in one folder, double-click ApexRunner.exe (SmartScreen: More info → Run anyway). It prints "Signed in as <name> … you can delete apex-runner.json now", the pairing code for the extension, and the token row turns online. Without the file: "no sign-in file found" and what to do; the window waits for Enter. `python runner/app.py` does the same from a checkout (Mac/Linux).
+
+**By hand:**
 1. Settings → Applying → Where it runs → Runner tokens → Create token; copy it.
 2. Executor = runner (or auto).
 3. On the other machine (a checkout of this repo):
    `python runner/runner.py --server http://<server>:8000 --token apxr_... [--profile-dir PATH]`
 
 - [ ] The runner prints that it is connected; the token row turns "online" within 15 s; `auto` executor now uses it.
+- [ ] It opens the browser picked in §3.4 (Where it runs), in an Apex profile of its own under `~/.apex_runner/profiles/<browser>` — your everyday windows stay as they are; log in to the job sites in that window once. The timeline shows "Opened Microsoft Edge on your computer (its Apex profile)". Pick a browser that is not installed there, or a default that is Firefox → "… is not installed on this computer - using Google Chrome" (your default, else the first installed, else the built-in Chromium). A browser that will not open → "… could not be opened (…) - using the built-in Chromium". `--profile-dir` still overrides the profile folder.
+- [ ] **The browser agent** (on by default: Settings → AI model → Browser agent, "Let the browser agent fill the forms"; needs `pip install -r requirements.txt` on the runner computer for browser-use, and a model with the vision badge) [LLM]: the timeline shows "The browser agent is filling the form (at most 40 steps)" and one "Agent step N: …" line per step. It opens the job, clicks through Apply / Next, fills every field and uploads the resume.
+- [ ] It never sends: when it reaches the final "Submit application / Send / Apply" button the click is held, a red bar on the page says "Apex: "Submit application" is held for your review…", and the application lands in **Ready for review**. Fields it filled from your profile, your answers or the answer bank are normal; answers it wrote itself are flagged (yellow) — fix one and the fix goes into the answer bank.
+- [ ] Limits: it does not leave the job's site (other sites are refused); after 40 steps, or when the application reaches its AI budget, or when it cannot cope, the timeline says "The browser agent was not used - it gave up: …. Using the built-in form filler." and the old filler runs. A login or sign-up page → it stops ("Login wall…"), the window comes forward, and once you have logged in the pass runs again. It never types a password.
+- [ ] Approve in review → the submit pass: the agent fills the approved values again and presses the final button once (in practice mode it stops before it). Naukri jobs always use the built-in path (a click on Naukri's Apply is itself the application). With the agent switched off, or browser-use not installed on that computer, everything works as before.
+- [ ] **Kept tabs**: after the agent fills a form its tab stays open with a green bar ("Apex: this application is filled in. Approve it in Apex - or check it here and press Submit yourself."); the timeline says "Filled and waiting in a tab on <token label>: approve it here, or press Submit there yourself". The browser window stays open while any tab waits.
+- [ ] Approve in Apex (no changes): the runner presses that same Submit in that same tab ("Using the tab the form was filled in…", "Pressed Submit in the kept tab; the site took it") - no second fill. Change an answer in review first, then approve: the agent checks that tab over, fixes it, then submits. Practice mode: "Practice mode: Submit was NOT pressed".
+- [ ] Press Submit in the tab yourself: within ~10 s the application moves to **Submitted** ("You pressed Submit in the tab on <label>"); a submit you had also approved in Apex is cancelled, so it is never sent twice.
+- [ ] Close the tab yourself → "The tab on your computer was closed"; leave it 2 hours → it is closed ("…approving fills the form again"). With 3 tabs waiting the runner fills no more forms (it still submits approved ones) until one is dealt with.
+- [ ] While the agent fills another application, the kept tabs are guarded again: nothing can press Submit in them until it is done.
+- [ ] Change the browser in Settings while the runner runs: its next poll (≤ 25 s) reports again (`POST /api/runner/hello`) and the next application uses the new one.
 - [ ] Start an application: the browser opens on the runner machine, events and screenshots flow back into the panel log/timeline, the result lands the job in Needs you / Ready for review exactly as a server run would.
 - [ ] Captcha / login on the runner: the window comes to the front and waits (up to 10 min, 3 times).
 - [ ] Wrong or revoked token → exit code 2 with `401 Invalid or revoked runner token`. No browser available → exit code 3.

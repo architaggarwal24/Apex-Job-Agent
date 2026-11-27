@@ -8,8 +8,8 @@ ASYNC ROUTES: chat()/chat_json() are BLOCKING (synchronous network I/O).
 FastAPI route handlers (`async def ...`) must never call them directly —
 doing so blocks the entire event loop (all other requests, WebSocket
 pings, etc.) for the duration of the LLM call, which can be 60-90s on
-some providers. Use achat()/achat_json() from async routes instead —
-they run the blocking call in a thread pool with a timeout.
+some providers. Wrap them in run_blocking() from async routes instead —
+it runs the blocking call in a thread pool with a timeout.
 """
 
 import asyncio
@@ -19,7 +19,7 @@ import re
 
 logger = logging.getLogger(__name__)
 
-# Default timeout for achat()/achat_json() — generous enough for slow
+# Default timeout for run_blocking() — generous enough for slow
 # providers (NVIDIA NIM has been observed taking 60-90s/call) while
 # still bounding how long an async route can be blocked-on-result.
 ASYNC_LLM_TIMEOUT = 90.0
@@ -286,40 +286,6 @@ def reset_clients() -> None:
 
 
 # ── Async wrappers for FastAPI routes ───────────────────────────────────────
-
-async def achat(messages: list[dict], system: str = "", max_tokens: int = 4096,
-                temperature: float | None = None, expect_json: bool = False,
-                timeout: float = ASYNC_LLM_TIMEOUT) -> str:
-    """
-    Async wrapper around chat() for use in `async def` FastAPI routes.
-    Runs the blocking call in the default executor and bounds it with
-    a timeout so a slow/hung provider can't block a route forever.
-
-    Raises asyncio.TimeoutError if the provider doesn't respond within
-    `timeout` seconds.
-    """
-    loop = asyncio.get_event_loop()
-    return await asyncio.wait_for(
-        loop.run_in_executor(
-            None,
-            lambda: chat(messages, system=system, max_tokens=max_tokens,
-                        temperature=temperature, expect_json=expect_json)
-        ),
-        timeout=timeout,
-    )
-
-
-async def achat_json(messages: list[dict], system: str = "", max_tokens: int = 4096,
-                     timeout: float = ASYNC_LLM_TIMEOUT) -> dict | list:
-    """Async wrapper around chat_json() — see achat()."""
-    loop = asyncio.get_event_loop()
-    return await asyncio.wait_for(
-        loop.run_in_executor(
-            None,
-            lambda: chat_json(messages, system=system, max_tokens=max_tokens)
-        ),
-        timeout=timeout,
-    )
 
 
 async def run_blocking(fn, *args, timeout: float = ASYNC_LLM_TIMEOUT, **kwargs):

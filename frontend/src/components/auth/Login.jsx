@@ -4,16 +4,27 @@
 // GET /api/auth/me comes back unauthenticated. Keeping this inside the
 // same app — rather than a standalone login.html — is the whole point
 // of "one frontend": there's exactly one place this UI is defined.
+//
+// The left side shows what Apex actually does, as the one moving thing on the page:
+// a review packet fills in field by field (each value tagged with where it came
+// from) and stops at the approval gate. Nothing else animates.
 'use client'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { motion } from 'motion/react'
-import { ArrowRight } from 'lucide-react'
+import { ShieldCheck } from 'lucide-react'
 import LogoMark from '@/components/layout/LogoMark'
 import { EASE } from '@/lib/motion'
 
-// The flow the agent runs, shown as the one moving thing on the page: the lit step
-// walks along once, then rests on "you review".
-const FLOW = ['search', 'score', 'fill', 'you review', 'submit']
+const PACKET = [
+  { k: 'Full name', v: 'Your name', src: 'Profile' },
+  { k: 'Email', v: 'you@example.com', src: 'Profile' },
+  { k: 'Notice period', v: '30 days', src: 'Answer bank' },
+  { k: 'Expected salary', v: '₹28 LPA', src: 'Answer bank' },
+  { k: 'Why this role?', v: 'I build reliable APIs and want to…', src: 'AI draft', ai: true },
+]
+
+const rows = { hidden: {}, show: { transition: { staggerChildren: 0.32, delayChildren: 0.5 } } }
+const row = { hidden: { opacity: 0, x: -6 }, show: { opacity: 1, x: 0, transition: { duration: 0.35, ease: EASE } } }
 
 export default function Login({ onAuthed, signupOpen }) {
   const [mode, setMode] = useState('login')
@@ -21,15 +32,10 @@ export default function Login({ onAuthed, signupOpen }) {
   const [pw, setPw] = useState('')
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState(false)
-  const [lit, setLit] = useState(0)
-  useEffect(() => {
-    if (lit >= 3) return undefined
-    const t = setTimeout(() => setLit(l => l + 1), 700)
-    return () => clearTimeout(t)
-  }, [lit])
 
-  const submit = async () => {
-    if (!email || !pw) { setMsg('Enter your email and password'); return }
+  const submit = async e => {
+    e?.preventDefault()
+    if (!email || !pw) { setMsg('Enter your email and password.'); return }
     setBusy(true); setMsg('')
     try {
       const r = await fetch(`/api/auth/${mode}`, {
@@ -38,67 +44,79 @@ export default function Login({ onAuthed, signupOpen }) {
       })
       const j = await r.json().catch(() => ({}))
       if (r.ok) { onAuthed(j); return }
-      setMsg(j.detail || 'Something went wrong — try again')
-    } catch { setMsg('Could not reach the server') }
+      setMsg(j.detail || 'That did not work. Check your details and try again.')
+    } catch { setMsg('Apex is not reachable. Check that the server is running.') }
     setBusy(false)
   }
 
+  const signup = mode === 'signup'
   return (
     <div className="login-shell">
       <section className="login-side" aria-label="About Apex">
-        <div className="logo"><LogoMark /><span>Apex<small>Job agent</small></span></div>
+        <div className="logo"><LogoMark /><span>Apex</span></div>
         <div>
-          <h1>Your job search, run for you. Nothing sent without you.</h1>
-          <p className="lead">Apex finds postings, scores them against your profile, fills the forms and stops for your review before anything goes out.</p>
-          <div className="login-flow" aria-hidden="true">
-            {FLOW.map((s, i) => (
-              <span key={s} className="row" style={{ gap: '.5rem' }}>
-                <motion.span className={`st ${lit === i ? 'live' : ''}`} animate={{ scale: lit === i ? 1.04 : 1 }} transition={{ duration: 0.3, ease: EASE }}>{s}</motion.span>
-                {i < FLOW.length - 1 && <ArrowRight className="lucide arr" />}
-              </span>))}
-          </div>
+          <h1>Applications filled for you. Sent only when you approve.</h1>
+          <p className="lead">Apex finds roles that fit, fills each application from your profile and saved answers,
+            and shows you every field before anything leaves your computer.</p>
+          <motion.div className="lp" aria-hidden="true" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.45, ease: EASE }}>
+            <div className="lp-head">
+              <span className="lp-co">R</span>
+              <div><b>Backend Engineer</b><small>Review packet · 5 fields</small></div>
+            </div>
+            <motion.div className="lp-rows" variants={rows} initial="hidden" animate="show">
+              {PACKET.map(f => (
+                <motion.div key={f.k} className={`lp-row ${f.ai ? 'flag' : ''}`} variants={row}>
+                  <span className="k">{f.k}</span><span className="v">{f.v}</span>
+                  <span className={`lp-src ${f.ai ? 'ai' : ''}`}>{f.src}</span>
+                </motion.div>))}
+            </motion.div>
+            <motion.div className="lp-gate" initial={{ opacity: 0 }} animate={{ opacity: 1 }}
+                        transition={{ delay: 0.5 + PACKET.length * 0.32, duration: 0.4, ease: EASE }}>
+              <ShieldCheck className="lucide" />
+              <span className="m">Waiting for you. 1 AI draft to check.</span>
+              <span className="lp-approve">Approve &amp; send</span>
+            </motion.div>
+          </motion.div>
         </div>
-        <p className="m">Runs on your machine. Your resume, answers and site logins stay here.</p>
+        <p className="login-foot">Runs on your own computer. Your resume, answers and job-site logins stay there.</p>
       </section>
 
-      <div className="login-main">
-        <motion.div className="card login-card" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, ease: EASE }}>
-          <h2>{mode === 'signup' ? 'Create your account' : 'Welcome back'}</h2>
-          <p className="sub" style={{ marginBottom: 'var(--sp3)' }}>
-            {mode === 'signup' ? 'The first account becomes the owner.' : 'Sign in to pick up where you left off.'}
-          </p>
+      <main className="login-main">
+        <form className="login-card" onSubmit={submit} noValidate>
+          <h2>{signup ? 'Create your account' : 'Sign in to Apex'}</h2>
+          <p className="sub">{signup ? 'The first account on this computer becomes the owner.' : 'Pick up where you left off.'}</p>
 
           <div className="fg">
             <label htmlFor="login-email">Email</label>
-            <input id="login-email" className="in" type="email" autoFocus value={email}
+            <input id="login-email" className="in" type="email" autoComplete="email" autoFocus value={email}
               onChange={e => setEmail(e.target.value)} />
           </div>
           <div className="fg">
             <label htmlFor="login-pw">Password</label>
             <input id="login-pw" className="in" type="password" value={pw}
-              autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-              onChange={e => setPw(e.target.value)}
-              onKeyDown={e => e.key === 'Enter' && submit()} />
-            {mode === 'signup' && <div className="hint">At least 8 characters.</div>}
+              autoComplete={signup ? 'new-password' : 'current-password'}
+              onChange={e => setPw(e.target.value)} />
+            {signup && <div className="hint">At least 8 characters.</div>}
           </div>
 
           {msg && <div className="fg msg-err" role="alert" style={{ fontSize: '.8125rem' }}>{msg}</div>}
 
-          <button className="btn primary" style={{ width: '100%' }} disabled={busy} onClick={submit}>
-            {busy ? 'Signing in…' : mode === 'signup' ? 'Create account' : 'Sign in'}
+          <button type="submit" className="btn primary" style={{ width: '100%' }} disabled={busy}>
+            {busy ? (signup ? 'Creating account…' : 'Signing in…') : signup ? 'Create account' : 'Sign in'}
           </button>
 
           {signupOpen && (
-            <div className="m" style={{ textAlign: 'center', marginTop: 'var(--sp3)' }}>
-              {mode === 'signup' ? (
-                <>Already have an account? <button className="link-btn" onClick={() => { setMode('login'); setMsg('') }}>Sign in</button></>
+            <p className="login-alt">
+              {signup ? (
+                <>Already have an account? <button type="button" className="link-btn" onClick={() => { setMode('login'); setMsg('') }}>Sign in</button></>
               ) : (
-                <>No account? <button className="link-btn" onClick={() => { setMode('signup'); setMsg('') }}>Create one</button></>
+                <>No account yet? <button type="button" className="link-btn" onClick={() => { setMode('signup'); setMsg('') }}>Create one</button></>
               )}
-            </div>
+            </p>
           )}
-        </motion.div>
-      </div>
+        </form>
+      </main>
     </div>
   )
 }

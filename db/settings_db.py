@@ -207,6 +207,13 @@ DEFAULT_SETTINGS = [
     ("max_delay_between_applies",  "120",   "agent", "Max Delay Between Applies (s)"),
     ("apply_mode",                 "auto",   "agent", "Apply Mode (auto | assist)"),
     ("executor",                   "server", "agent", "Executor (server | runner | auto)"),
+    ("runner_browser",             "default", "agent", "Browser the runner opens (default | chrome | edge | opera | brave | dia | comet | custom)"),
+    ("runner_browser_path",        "",       "agent", "Your own browser (the program), when runner_browser is custom"),
+    ("runner_download_url",        "",       "agent", "Where ApexRunner.exe is downloaded from (a GitHub release link)"),
+    ("agent_enabled",              "true",   "agent", "Browser agent fills the forms on the runner (true | false)"),
+    ("agent_llm_provider",         "",       "agent", "Browser agent: provider (empty = the active one)"),
+    ("agent_llm_model",            "",       "agent", "Browser agent: model (empty = that provider's model)"),
+    ("agent_cost_cap_usd",         "0.25",   "agent", "Browser agent: stop an application after this much AI use (USD, estimated)"),
     ("apply_mode_overrides",       '{"indeed_apply":"assist","linkedin_easy_apply":"assist"}', "agent", "Apply Mode per Site Type"),
     ("stale_days_submitted",       "7",    "agent", "Stale After (days): Submitted"),
     ("stale_days_recruiter_screen", "5",   "agent", "Stale After (days): Recruiter Screen"),
@@ -368,18 +375,6 @@ class SettingsDB:
             rows = c.execute("SELECT key, value FROM settings").fetchall()
             return {r["key"]: self._maybe_decrypt(r["key"], r["value"]) for r in rows}
 
-    def read_by_category(self) -> dict[str, list[dict]]:
-        with self._conn() as c:
-            rows = c.execute(
-                "SELECT * FROM settings ORDER BY category, key"
-            ).fetchall()
-        out: dict[str, list] = {}
-        for r in rows:
-            out.setdefault(r["category"], []).append({
-                "key": r["key"], "value": self._maybe_decrypt(r["key"], r["value"]),
-                "label": r["label"],
-            })
-        return out
 
     def llm_config(self, provider: str | None = None) -> dict:
         """Complete LLM config for `provider` (default: the active one). Taking an

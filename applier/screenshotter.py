@@ -4,7 +4,6 @@ applier/screenshotter.py — Screenshot capture utility.
 
 import logging
 import time
-from pathlib import Path
 from core.config import cfg
 
 logger = logging.getLogger(__name__)
@@ -23,12 +22,3 @@ def take(page, job_id: str, label: str) -> str:
         return ""
 
 
-def find_review_page(page) -> bool:
-    try:
-        body = page.inner_text("body")[:2000].lower()
-        return any(k in body for k in [
-            "review your application", "please review", "check your details",
-            "confirm your application", "before you submit",
-        ])
-    except Exception:
-        return False

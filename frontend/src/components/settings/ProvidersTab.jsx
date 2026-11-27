@@ -1,8 +1,13 @@
 // frontend/src/components/settings/ProvidersTab.jsx
+//
+// The AI providers: key, base URL and model per provider, Test / Fetch models, custom ones.
+// Under each model: whether it can see pages and drive the browser agent (AgentBadge, from
+// GET /api/settings/agent-model), and "Test agent" (POST /api/settings/agent-model/test).
 'use client'
 import { useEffect, useState } from 'react'
-import { send } from '@/lib/api'
+import { api, send } from '@/lib/api'
 import { PRESETS } from '@/lib/presets'
+import AgentBadge from './AgentBadge'
 
 // The server only ever returns a masked "••••1234" for a saved key, so there is
 // nothing to reveal; the input shows the mask as a placeholder and typing replaces it.
@@ -56,7 +61,7 @@ function ModelPicker({ id, p, current, onPick, reload }) {
   )
 }
 
-function ProviderCard({ id, p, settings, val, setVal, isActive, reload, onDeleted }) {
+function ProviderCard({ id, p, settings, val, setVal, isActive, reload, onDeleted, agentInfo, onAgentTested }) {
   const slug = p.custom ? id.slice(CUSTOM.length) : null
   const keyField   = p.custom ? `custom_${slug}_api_key` : `${id}_api_key`
   const modelField = p.custom ? `custom_${slug}_model`   : `${id}_model`
@@ -82,6 +87,15 @@ function ProviderCard({ id, p, settings, val, setVal, isActive, reload, onDelete
     try {
       const r = await send('/api/settings/test-llm', 'POST', body())
       setProbe({ ok: true, text: `Connected to ${r.model} in ${r.latency_ms} ms${r.response ? ` — replied “${r.response}”` : ''}.${r.note ? ' ' + r.note : ''}` })
+    } catch (e) { setProbe({ ok: false, text: e.message }) }
+    setBusy('')
+  }
+  const testAgent = async () => {
+    setBusy('agent'); setProbe(null)
+    try {
+      const r = await send('/api/settings/agent-model/test', 'POST', body())
+      setProbe({ ok: r.ok, text: r.ok ? `Agent test passed: ${r.detail}` : `Agent test failed: ${r.detail}` })
+      onAgentTested()
     } catch (e) { setProbe({ ok: false, text: e.message }) }
     setBusy('')
   }
@@ -144,10 +158,13 @@ function ProviderCard({ id, p, settings, val, setVal, isActive, reload, onDelete
         )}
         <ModelPicker id={id} p={p} current={val(modelField)} onPick={m => setVal(modelField, m)} reload={reload} />
       </div>
+      <AgentBadge info={agentInfo} provider={id} model={val(modelField)} />
 
       <div className="row">
         <button className="btn" disabled={!!busy} onClick={test}>{busy === 'test' ? 'Testing…' : 'Test'}</button>
         <button className="btn" disabled={!!busy} onClick={fetchModels}>{busy === 'fetch' ? 'Fetching…' : 'Fetch models'}</button>
+        <button className="btn" disabled={!!busy || !val(modelField)} onClick={testAgent} title="Shows the model a screenshot of a small form and checks its answer">
+          {busy === 'agent' ? 'Testing the agent…' : 'Test agent'}</button>
         {probe && <span className={probe.ok ? 'msg-ok' : 'msg-err'} style={{ fontSize: '.8125rem' }}>{probe.ok ? '✓ ' : '✗ '}{probe.text}</span>}
       </div>
 
@@ -218,6 +235,9 @@ function AddProvider({ reload, onAdded }) {
 
 export default function ProvidersTab({ settings, providers, val, setVal, reload, onDeleted }) {
   const active = val('llm_provider')
+  const [agentInfo, setAgentInfo] = useState(null)
+  const loadAgent = () => api('/api/settings/agent-model').then(setAgentInfo).catch(() => {})
+  useEffect(() => { loadAgent() }, [])
   return (
     <div className="card section">
       <div className="fg" style={{ maxWidth: 320 }}>
@@ -227,9 +247,11 @@ export default function ProvidersTab({ settings, providers, val, setVal, reload,
       <hr className="divider" />
       <AddProvider reload={reload} onAdded={entry => setVal('llm_provider', entry.id)} />
       {Object.entries(providers).sort(([a], [b]) => (b === active) - (a === active)).map(([id, p]) => (
-        <ProviderCard key={id} id={id} p={p} settings={settings} val={val} setVal={setVal} isActive={active === id} reload={reload} onDeleted={onDeleted} />
+        <ProviderCard key={id} id={id} p={p} settings={settings} val={val} setVal={setVal} isActive={active === id} reload={reload} onDeleted={onDeleted}
+                      agentInfo={agentInfo} onAgentTested={loadAgent} />
       ))}
-      <p className="hint">“Test” and “Fetch models” use what's on screen right now, saved or not. Nothing is applied until you press Save.</p>
+      <p className="hint">“Test”, “Test agent” and “Fetch models” use what's on screen right now, saved or not. Nothing is applied until you press Save.
+        “Test agent” shows the model a screenshot of a small form (one AI call) and checks it read it right and answered in the agent's format.</p>
     </div>
   )
 }

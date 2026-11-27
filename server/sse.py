@@ -20,6 +20,7 @@ import time
 POLL_SECONDS      = 1.0
 HEARTBEAT_SECONDS = 15.0
 RETRY_MS          = 3000
+RECHECK_SECONDS   = 5.0
 SSE_EVENT_NAME    = "application_event"
 
 
@@ -40,7 +41,8 @@ def parse_last_event_id(raw) -> int | None:
 
 
 async def stream(db, last_event_id=None, *, poll: float = POLL_SECONDS,
-                 heartbeat: float = HEARTBEAT_SECONDS, is_disconnected=None):
+                 heartbeat: float = HEARTBEAT_SECONDS, is_disconnected=None,
+                 still_allowed=None, recheck: float = RECHECK_SECONDS):
     """Async generator of SSE text for db's user.
 
     With a valid Last-Event-ID it first replays everything newer than it.
@@ -51,16 +53,24 @@ async def stream(db, last_event_id=None, *, poll: float = POLL_SECONDS,
     will never come.
 
     `is_disconnected` is an optional async callable; when it returns True
-    the generator ends."""
+    the generator ends. `still_allowed` is an optional blocking callable
+    (run in a thread) that re-checks the caller's session; it runs before the
+    first batch and at most every `recheck` seconds, and a False ends the
+    stream, so signing out everywhere or deactivation also closes open streams."""
     head = await asyncio.to_thread(db.event_head)
     last = parse_last_event_id(last_event_id)
     last = head if last is None else min(last, head)
 
     yield f"retry: {RETRY_MS}\n\n"
     quiet_since = time.monotonic()
+    checked_at = None
     while True:
         if is_disconnected is not None and await is_disconnected():
             return
+        if still_allowed is not None and (checked_at is None or time.monotonic() - checked_at >= recheck):
+            if not await asyncio.to_thread(still_allowed):
+                return
+            checked_at = time.monotonic()
         events = await asyncio.to_thread(db.events_since, last)
         for ev in events:
             last = ev["id"]

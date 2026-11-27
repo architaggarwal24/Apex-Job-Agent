@@ -17,10 +17,10 @@ export doesn't contain — /screenshots, /docs — stays protected by default.
 import re
 from pathlib import Path
 
-# Always public: the auth endpoints themselves, the legacy static dir, and
-# /login (a redirect kept for old bookmarks — see server/routes/auth.py).
+# Always public: the auth endpoints themselves and /login (a redirect kept for
+# old bookmarks — see server/routes/auth.py).
 PUBLIC_EXACT    = {"/login", "/favicon.ico"}
-PUBLIC_PREFIXES = ("/api/auth/", "/static/")
+PUBLIC_PREFIXES = ("/api/auth/",)
 
 # The runner endpoints (server/routes/runner.py) are public to the SESSION gate
 # because a runner has no session: it proves itself with a bearer token that each
@@ -31,7 +31,7 @@ PUBLIC_PREFIXES = ("/api/auth/", "/static/")
 # characters, no dot-segments, no trailing anything. A new runner endpoint must be
 # added here on purpose. (Token management for the owner lives elsewhere, under
 # /api/settings/runner-tokens, behind the normal session gate.)
-RUNNER_PATH = re.compile(r"/api/runner/(?:claim|[0-9a-f]{32}/(?:events|screenshot|result|resume))")
+RUNNER_PATH = re.compile(r"/api/runner/(?:claim|hello|tab|llm/chat/completions|[0-9a-f]{32}/(?:events|screenshot|result|resume))")
 
 
 def is_runner_path(path: str) -> bool:

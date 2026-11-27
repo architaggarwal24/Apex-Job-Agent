@@ -6,10 +6,10 @@ import { createContext, useContext } from 'react'
 // one look. The colours MUST match globals.css — tests/test_frontend_themes.py enforces
 // that, so the CSS can't change while its preview quietly keeps showing the old look.
 export const THEMES = [
-  { id: 'light', name: 'Light', tagline: 'Soft lavender, white cards, coral accent',
-    bg: '#e9e7f3', bg2: '#e9e7f3', panel: '#ffffff', bdr: '#dcd8ea', txt: '#1d1830', mut: '#5a5474', acc: '#b8360f' },
-  { id: 'dark', name: 'Dark', tagline: 'Deep aubergine, warm coral accent',
-    bg: '#15121f', bg2: '#15121f', panel: '#1f1b2d', bdr: '#352f48', txt: '#f1eefb', mut: '#a9a2c4', acc: '#ff7d5e' },
+  { id: 'light', name: 'Paper', tagline: 'Warm paper, black ink, ink-blue accent',
+    bg: '#f2f1ee', bg2: '#e9e8e4', panel: '#faf9f7', bdr: '#c9c8c7', txt: '#101014', mut: '#5e5e60', acc: '#1659c4' },
+  { id: 'dark', name: 'Night', tagline: 'Near-black, paper text, soft blue accent',
+    bg: '#121316', bg2: '#0b0b0c', panel: '#18191d', bdr: '#363739', txt: '#f2f1ee', mut: '#a2a2a0', acc: '#8db8ff' },
 ]
 
 export const PrefsContext = createContext({

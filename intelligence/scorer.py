@@ -14,11 +14,11 @@ stops the batch cleanly instead of hanging.
 """
 
 import logging
+import math
 import re
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from core.shutdown import CancelEvent
 
 from core import llm as LLM
 from core.config import cfg
@@ -76,7 +76,6 @@ def _heuristic_prefilter(job: dict, experience_years: float) -> dict | None:
     """
     title = (job.get("title") or "").lower()
     desc  = (job.get("description") or "")[:500].lower()
-    text  = f"{title} {desc}"
 
     # Freshers (0-1 yrs): skip senior/lead/manager/architect roles
     if experience_years <= 1:
@@ -151,7 +150,10 @@ Summary: {summary[:300] if summary else 'Not provided'}
             system=SYSTEM,
             max_tokens=512,
         )
-        score     = max(0, min(100, int(result.get("score", 50))))
+        raw = result.get("score") if isinstance(result, dict) else None
+        if isinstance(raw, bool) or not isinstance(raw, (int, float)) or not math.isfinite(raw):
+            raise ValueError("the model returned no valid score")
+        score     = max(0, min(100, int(raw)))
         reason    = result.get("reason", "")
         pros      = result.get("pros", [])
         cons      = result.get("cons", [])
@@ -164,8 +166,10 @@ Summary: {summary[:300] if summary else 'Not provided'}
 
     except Exception as e:
         logger.warning(f"  [Scorer] Failed for {job.get('title','?')}: {e}")
-        return {"score": 50, "reason": "Scoring failed — kept for manual review",
-                "pros": [], "cons": [], "auto_skip": False}
+        # Fail closed: an unknown score is NOT a middling one. It stays unscored, so the
+        # quality gate ("not scored") and the autonomy rules refuse it until it is scored.
+        return {"score": None, "reason": "Scoring failed — kept for manual review",
+                "pros": [], "cons": [], "auto_skip": False, "failed": True}
 
 
 # ── Batch scoring with concurrency + cancellation ─────────────────────────────
@@ -344,6 +348,11 @@ def score_jobs_batch(jobs: list[dict], profile: dict,
             completed += 1
 
             if scored is None:
+                continue
+            if scored.get("score") is None:          # scoring failed: leave ai_score NULL
+                job["ai_score_reason"] = scored["reason"]
+                job["auto_skip"] = False
+                results.append(job)
                 continue
 
             job["ai_score"]        = scored["score"]

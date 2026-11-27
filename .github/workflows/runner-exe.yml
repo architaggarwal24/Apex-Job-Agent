@@ -1,0 +1,45 @@
+# .github/workflows/runner-exe.yml
+# Builds ApexRunner.exe (runner/app.py + runner/ApexRunner.spec, PyInstaller) on Windows.
+#   - every pushed tag like v1.2.0: the exe is attached to that GitHub release, so
+#     https://github.com/<you>/<repo>/releases/latest/download/ApexRunner.exe always points at the
+#     newest one (paste that link in Settings > Applying > Where it runs, once)
+#   - "Run workflow" by hand: the exe is kept as a build artifact (Actions tab > the run > Artifacts)
+name: Build ApexRunner.exe
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+      - name: Build
+        run: pyinstaller --noconfirm runner/ApexRunner.spec
+      - name: Smoke test (it starts and explains what it needs)
+        shell: pwsh
+        run: |
+          $out = & dist\ApexRunner.exe --help
+          if ($LASTEXITCODE -ne 0 -or -not ($out -match "--server")) { $out; exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ApexRunner
+          path: dist/ApexRunner.exe
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/ApexRunner.exe

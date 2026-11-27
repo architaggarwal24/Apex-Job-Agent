@@ -12,10 +12,8 @@ tracking/pipeline.py — Job search + intelligence pipeline.
 import json
 import logging
 import random
-import threading
 import time
 
-from core.config   import cfg
 from core.shutdown import CancelEvent
 from db.jobs_db    import JobsDB
 from db.profile_db import ProfileDB

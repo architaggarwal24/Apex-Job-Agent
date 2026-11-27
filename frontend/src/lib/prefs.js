@@ -6,13 +6,13 @@
 // disagree about what a preference means.
 //
 // One look in two variants: THEME_IDS are the variants the CSS defines
-// ([data-theme='dark'|'light'] in globals.css); the `theme` preference may also be
-// "system", which follows the OS light/dark setting.
+// ([data-theme='light'|'dark'] in globals.css); the `theme` preference may also be
+// "system" (the default), which follows the OS light/dark setting.
 
 export const THEME_IDS = ['light', 'dark']          // the first is the fallback
 
 export const DEFAULT_PREFS = {
-  theme: 'light',         // system | light | dark
+  theme: 'system',        // system | light | dark
   density: 'comfortable', // compact | comfortable | spacious
   size: 'md',             // sm | md | lg | xl   (text size; the UI is rem-based)
   motion: 'system',       // system | reduce | full
@@ -33,7 +33,7 @@ export const OPTIONS = {
 export function applyPrefs(p, root, themeIds, sysDark) {
   p = p || {}
   var allowed = { density: ['compact', 'spacious'], size: ['sm', 'lg', 'xl'], motion: ['reduce', 'full'] }
-  var t = p.theme
+  var t = p.theme || 'system'                   // nothing chosen yet: follow the OS
   if (t === 'system') t = sysDark === false ? 'light' : 'dark'
   root.dataset.theme = themeIds.indexOf(t) >= 0 ? t : themeIds[0]
   for (var k in allowed) {

@@ -11,6 +11,12 @@ the storage db/runner_db.py, the chooser applier/executors.py).
                 the review snapshot. The application then continues exactly as if
                 the form code had run here (Orchestrator.finish_pass)
     resume      the resume to upload, decrypted for this one download
+    llm         the browser agent's AI calls (OpenAI chat-completions shape), only for a
+                task this runner holds, within its budget (calls and estimated dollars);
+                forwarded with the saved key by core/agent_llm.py - the key never goes out
+    hello       which browsers the runner found on its computer; answered with
+                which one to open (Settings → Applying → Where it runs), which the
+                claim answer also carries so a change reaches a running runner
 
 Everything is per user: a hub is built for the token's user and every task,
 job, bank, kit and resume it touches is looked up through that user, so a
@@ -20,7 +26,8 @@ WHAT THE RUNNER IS TOLD. Only what the pass needs: the job, a SUBSET of the
 profile (applier/pack.py PROFILE_KEYS - no equal-opportunity facts, nothing
 that is not a form fact; the profile's owner only), the answer bank for this
 company, what you answered for this application, the kit and where to download
-the resume. Never an API key, a setting, a cookie or another user's data.
+the resume - and which browser to open (applier/browser_choice.py). Never an API
+key, any other setting, a cookie or another user's data.
 
 WHAT THE SERVER BELIEVES. Almost nothing: every event, screenshot and result is
 validated (types, lengths, counts, PNG signature) and what is kept is what the
@@ -37,6 +44,7 @@ have clicked Submit - but parks the application in needs_you to check.
 
 import hashlib
 import logging
+import math
 import re
 import secrets
 import threading
@@ -62,6 +70,8 @@ MAX_DIMENSION     = 20000
 MAX_EVENTS_PER_REQUEST = 50
 MAX_MISSING       = 50
 MAX_REVIEW_FIELDS = 300
+MAX_AGENT_CALLS   = 80                # AI calls the browser agent may make for one task
+MAX_AGENT_STEPS   = 40                # steps it may take (runner/agent.py MAX_STEPS)
 
 # what a pass needs the job to be doing when a task for it is handed out
 STAGE_FOR_KIND = {"apply": "preparing", "refill": "preparing", "submit": "ready_for_review"}
@@ -243,7 +253,8 @@ class RunnerHub:
     _polling_lock = threading.Lock()
 
     def __init__(self, user_id: int, path: Path | None = None, *, clock=time.time, waiter=None,
-                 orchestrator_factory=None, profile_provider=None, screenshots_dir: Path | None = None, root=None):
+                 orchestrator_factory=None, profile_provider=None, screenshots_dir: Path | None = None, root=None,
+                 settings_reader=None, settings_db=None, llm_client=None):
         self.user_id = user_id
         self.path = path or cfg.JOBS_DB_PATH
         self.clock = clock
@@ -252,6 +263,9 @@ class RunnerHub:
         self._profile_provider = profile_provider or pack.owner_profile
         self._shots_dir = screenshots_dir
         self.root = root
+        self._settings = settings_reader
+        self._settings_db = settings_db
+        self._llm_client = llm_client
         self.tasks = RunnerTaskStore(user_id, self.path)
         self.tokens = RunnerTokenStore(user_id, self.path)
 
@@ -294,14 +308,20 @@ class RunnerHub:
 
     # ── claiming (runner side) ────────────────────────────────
 
-    def claim(self, token_id: int, wait: float = MAX_WAIT_SECONDS) -> dict | None:
+    def claim(self, token_id: int, wait: float = MAX_WAIT_SECONDS, kinds=None) -> dict | None:
         """The next task for this user as a payload, or None after `wait`
         seconds (at most 25) with nothing to do. One long poll per token at a
-        time: a second one is TooMany."""
+        time: a second one is TooMany. `kinds` (a list) limits what it may get:
+        a runner whose open tabs are full asks for submits only."""
         try:
-            wait = min(max(float(wait), 0.0), float(MAX_WAIT_SECONDS))
+            wait = float(wait)
         except (TypeError, ValueError):
             raise RunnerError("wait must be a number of seconds")
+        if math.isnan(wait):                 # NaN would slip through min/max and never time out
+            raise RunnerError("wait must be a number of seconds")
+        wait = min(max(wait, 0.0), float(MAX_WAIT_SECONDS))
+        if kinds is not None and (not isinstance(kinds, list) or not kinds or any(k not in STAGE_FOR_KIND for k in kinds)):
+            raise RunnerError("kinds must be a list of: apply, refill, submit")
         key = (self.user_id, token_id)
         with self._polling_lock:
             if key in self._polling:
@@ -310,8 +330,11 @@ class RunnerHub:
         try:
             deadline, last_touch = self.clock() + wait, self.clock()
             while True:
+                # A token revoked while this poll waits stops getting work at once.
+                if not self.tokens.is_live(token_id):
+                    return None
                 self.sweep()
-                task = self._claim_valid(token_id)
+                task = self._claim_valid(token_id, kinds)
                 if task is not None:
                     return self.payload(task)
                 remaining = deadline - self.clock()
@@ -325,21 +348,155 @@ class RunnerHub:
             with self._polling_lock:
                 self._polling.discard(key)
 
-    def _claim_valid(self, token_id: int) -> dict | None:
+    def _claim_valid(self, token_id: int, kinds=None) -> dict | None:
         """Claim the oldest task whose application is still waiting for it; tasks
         for applications that moved on (skipped, gone...) are cancelled, not handed out."""
         while True:
-            task = self.tasks.claim(token_id, self.clock())
+            task = self.tasks.claim(token_id, self.clock(), kinds=kinds)
             if task is None:
                 return None
             job = _for_apply(self._jobs().get_by_id(task["job_id"]))
             want = STAGE_FOR_KIND[task["kind"]]
             if job is not None and job["stage"] == want:
+                if task["kind"] == "submit" and self._over_daily_limit(task):
+                    self.tasks.cancel(task["id"], self.clock(), "daily apply limit reached")
+                    self._step(job["job_id"], "runner_submit_held",
+                               "Not sent: today's apply limit is reached. Approve it again tomorrow.")
+                    continue
                 return task
             self.tasks.cancel(task["id"], self.clock(), "the application is no longer waiting for it")
             if job is not None:
                 self._step(job["job_id"], "runner_task_cancelled",
                            f"The {task['kind']} task was dropped: the application is now {job['stage']}")
+
+    def _over_daily_limit(self, task: dict) -> bool:
+        """A real submit about to go out while today's sent count is already at the cap."""
+        if task["params"].get("dry_run"):
+            return False
+        try:
+            from applier.queue_worker import daily_limit
+            settings = self._sdb()
+            cap = daily_limit(settings)
+            return cap > 0 and self._jobs().count_applied_today() >= cap
+        except Exception:
+            logger.exception("[Runner] could not check the daily limit; holding the submit")
+            return True
+
+    # ── a filled form left open in a tab on your computer ─────
+
+    TAB_EVENTS = ("kept", "submitted", "closed", "expired")
+
+    def tab(self, token_id: int, job_id, event, label: str = "") -> dict:
+        """The runner says what became of the tab it left an application in:
+        kept       it is open on your computer, waiting for you
+        submitted  YOU pressed Submit in it: the application is sent (ready_for_review -> submitted)
+        closed / expired  it is gone (you closed it, or it waited too long; approving fills it again)
+        Only for an application this token's runner worked on last."""
+        if event not in self.TAB_EVENTS or not isinstance(job_id, str) or not job_id or len(job_id) > 100:
+            raise RunnerError("a tab event needs a job_id and an event: kept, submitted, closed or expired")
+        job = self._jobs().get_by_id(job_id)
+        if job is None:
+            raise NotFound("no such application")
+        last = self.tasks.last_for(job_id)
+        if last is None or last["claimed_by"] != token_id:
+            raise Conflict("this runner did not work on that application")
+        where = _text(label, "label", 60) or "your computer"
+        if event == "kept":
+            self._step(job_id, "runner_tab_kept", f"Filled and waiting in a tab on {where}: approve it here, "
+                                                  f"or press Submit there yourself")
+        elif event in ("closed", "expired"):
+            self._step(job_id, f"runner_tab_{event}", "The tab on your computer was closed" if event == "closed" else
+                       "The tab waited too long and was closed - approving fills the form again")
+        else:
+            if job["stage"] != "ready_for_review":
+                raise Conflict(f"the application is {job['stage']}, not waiting for review")
+            open_task = self.tasks.open_task_for(job_id)
+            if open_task is not None:                          # you approved here too: that submit is not needed now
+                self.tasks.cancel(open_task["id"], self.clock(), "you submitted it in the tab")
+            self._jobs().transition(job_id, "submitted", actor="user", note=f"You pressed Submit in the tab on {where}",
+                                    detail={"via": "runner_tab"}, from_stages=("ready_for_review",))
+            try:
+                from applier.session import ApplicationSession, State
+                session = ApplicationSession.load(job_id)
+                if session is not None:
+                    session.transition(State.DONE, "Submitted by you in the tab the agent filled")
+            except Exception:
+                logger.exception("[Runner] could not close the apply session after a tab submit")
+        return {"status": "ok", "application": self._jobs().get_stage(job_id)}
+
+    # ── which browser ─────────────────────────────────────────
+
+    def browser_config(self) -> dict:
+        """{"choice", "path"}: the browser the runner should open (a bad stored value reads as the default)."""
+        from applier import browser_choice
+        if self._settings is not None:
+            read = self._settings
+        else:
+            from db.settings_db import SettingsDB
+            read = SettingsDB.get().read
+        try:
+            choice = browser_choice.clean_choice(read(browser_choice.CHOICE_KEY, "default"))
+        except ValueError:
+            choice = "default"
+        try:
+            path = browser_choice.clean_path(read(browser_choice.PATH_KEY, "")) if choice == "custom" else ""
+        except ValueError:
+            path = ""
+        return {"choice": choice, "path": path}
+
+    def agent_config(self) -> dict:
+        """Whether the runner's browser agent fills the forms (Settings → AI model → Browser agent: agent_enabled)."""
+        try:
+            on = str(self._sdb().read("agent_enabled", "true")).strip().lower() != "false"
+        except Exception:
+            on = True
+        return {"enabled": on, "max_steps": MAX_AGENT_STEPS}
+
+    def hello(self, token_id: int, report) -> dict:
+        """The runner says which browsers its computer has; it is told which one to open."""
+        from applier import browser_choice
+        try:
+            clean = browser_choice.clean_report(report)
+        except ValueError as e:
+            raise RunnerError(str(e)) from None
+        self.tokens.set_browsers(token_id, clean)
+        return {"browser": self.browser_config()}
+
+    # ── the browser agent's AI calls ──────────────────────────
+
+    def _sdb(self):
+        if self._settings_db is not None:
+            return self._settings_db
+        from db.settings_db import SettingsDB
+        return SettingsDB.get()
+
+    def llm(self, token_id: int, task_id: str, body) -> dict:
+        """Forward one of the agent's AI calls for a task this runner holds. Refused (429)
+        once the task has made MAX_AGENT_CALLS calls or spent its budget (Settings → AI
+        model → Browser agent: agent_cost_cap_usd)."""
+        from core import agent_llm
+        task = self._claimed(task_id, token_id)
+        self.tasks.renew(task_id, token_id, self.clock())
+        db = self._sdb()
+        budget = agent_llm.cap(db)
+        if task["llm_calls"] >= MAX_AGENT_CALLS:
+            raise TooMany(f"this application already made {MAX_AGENT_CALLS} AI calls - the agent stops here")
+        if task["llm_cost"] >= budget:
+            raise TooMany(f"this application reached its AI budget of ${budget:g} - the agent stops here "
+                          f"(Settings → AI model → Browser agent)")
+        try:
+            req = agent_llm.clean_request(body)
+        except agent_llm.BadRequest as e:
+            raise RunnerError(str(e)) from None
+        cfg = agent_llm.agent_config(db)
+        try:
+            out = agent_llm.forward(cfg, req, client_factory=self._llm_client)
+        except agent_llm.ProviderError as e:
+            err = RunnerError(str(e))
+            err.status = e.status
+            raise err from None
+        self.tasks.add_llm(task_id, agent_llm.cost(cfg, out["usage"]))
+        return out
 
     # ── what the runner is told ───────────────────────────────
 
@@ -392,7 +549,21 @@ class RunnerHub:
                      "selection": kit["selection"], "resume_label": kit["variant_label"]} if kit else None),
             "resume": ({"filename": resume[0], "size": len(resume[1]), "sha256": hashlib.sha256(resume[1]).hexdigest(),
                         "url": f"/api/runner/{task['id']}/resume"} if resume else None),
+            "agent": self.agent_config(),
+            "review_edited": self._review_edited(job, task) if task["kind"] == "submit" else False,
         }
+
+    def _review_edited(self, job: dict, task: dict) -> bool:
+        """Was anything changed in review (a correction, or a value you set)? Then a form kept open
+        in a tab is checked over by the agent before Submit; otherwise Submit is simply pressed."""
+        if (task["params"] or {}).get("corrections"):
+            return True
+        try:
+            from db.review_db import ReviewStore
+            packet = ReviewStore(job.get("user_id") or self.user_id, self.path).get(job["job_id"])
+        except Exception:
+            return True
+        return any(f.get("source") == "user" for f in (packet or {}).get("fields", []))
 
     def resume(self, token_id: int, task_id: str) -> tuple[str, bytes]:
         task = self._claimed(task_id, token_id)

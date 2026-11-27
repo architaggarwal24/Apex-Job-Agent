@@ -10,9 +10,10 @@ FastAPI event loop, including WebSocket pings and other requests.
 
 import asyncio
 import logging
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
 
+from core.auth  import require_owner
 from core.llm   import run_blocking
 from db.jobs_db    import JobsDB
 from db.profile_db import ProfileDB
@@ -24,8 +25,10 @@ MAX_HISTORY_MESSAGES = 40
 MAX_MESSAGE_CHARS    = 8_000
 
 
-def _get_job_and_profile(job_id: str):
-    db  = JobsDB()
+def _get_job_and_profile(job_id: str, uid: int):
+    # Owner-only routes (they read the owner's profile and spend the owner's LLM key);
+    # the job is still looked up through the caller so it can only be their own.
+    db  = JobsDB(user_id=uid)
     job = db.get_by_id(job_id)
     if not job:
         raise HTTPException(404, "Job not found")
@@ -68,9 +71,9 @@ def _sanitize_history(raw) -> list[dict]:
 
 
 @router.post("/api/ghostwriter/cover-letter/{job_id}")
-async def cover_letter(job_id: str, data: dict = None):
+async def cover_letter(job_id: str, data: dict = None, uid: int = Depends(require_owner)):
     """Generate a tailored cover letter for this job."""
-    job, profile, db = _get_job_and_profile(job_id)
+    job, profile, db = _get_job_and_profile(job_id, uid)
     tone = (data or {}).get("tone", "professional")
 
     from intelligence.ghostwriter import cover_letter as gw_cl
@@ -84,9 +87,9 @@ async def cover_letter(job_id: str, data: dict = None):
 
 
 @router.post("/api/ghostwriter/interview-prep/{job_id}")
-async def interview_prep(job_id: str):
+async def interview_prep(job_id: str, uid: int = Depends(require_owner)):
     """Generate likely interview questions + suggested answers."""
-    job, profile, db = _get_job_and_profile(job_id)
+    job, profile, db = _get_job_and_profile(job_id, uid)
 
     from intelligence.ghostwriter import interview_prep as gw_prep
     try:
@@ -97,7 +100,7 @@ async def interview_prep(job_id: str):
 
 
 @router.post("/api/ghostwriter/chat/{job_id}")
-async def chat(job_id: str, data: dict):
+async def chat(job_id: str, data: dict, uid: int = Depends(require_owner)):
     """Free-form chat with job + profile context."""
     message = data.get("message", "").strip()
     history = _sanitize_history(data.get("history", []))
@@ -107,7 +110,7 @@ async def chat(job_id: str, data: dict):
     if len(message) > MAX_MESSAGE_CHARS:
         message = message[:MAX_MESSAGE_CHARS]
 
-    job, profile, db = _get_job_and_profile(job_id)
+    job, profile, db = _get_job_and_profile(job_id, uid)
 
     from intelligence.ghostwriter import chat as gw_chat
     try:
@@ -119,10 +122,10 @@ async def chat(job_id: str, data: dict):
 
 
 @router.get("/api/ghostwriter/context/{job_id}")
-async def get_context(job_id: str):
+async def get_context(job_id: str, uid: int = Depends(require_owner)):
     """Return the full context that the ghostwriter uses for this job.
     Pure local computation — no LLM call, no run_blocking needed."""
-    job, profile, db = _get_job_and_profile(job_id)
+    job, profile, db = _get_job_and_profile(job_id, uid)
 
     from intelligence.ghostwriter import build_context
     ctx = build_context(job, profile, jobs_db=db)

@@ -72,6 +72,12 @@ async def ws_endpoint(websocket: WebSocket, job_id: str):
         await websocket.close(code=1008)
         return
 
+    token, uid = websocket.cookies.get(SESSION_COOKIE), user["id"]
+
+    def still_allowed() -> bool:              # re-checked before every message and ping
+        again = user_for_token(token)
+        return again is not None and again["id"] == uid
+
     await websocket.accept()
     q = get_queue(job_id)
     _connected.add(job_id)
@@ -79,9 +85,12 @@ async def ws_endpoint(websocket: WebSocket, job_id: str):
         while True:
             try:
                 msg = await asyncio.wait_for(q.get(), timeout=25.0)
-                await websocket.send_json(msg)
             except asyncio.TimeoutError:
-                await websocket.send_json({"event": "ping", "data": {}})
+                msg = {"event": "ping", "data": {}}
+            if not await asyncio.to_thread(still_allowed):
+                await websocket.close(code=1008)
+                return
+            await websocket.send_json(msg)
     except WebSocketDisconnect:
         pass
     except Exception as e:

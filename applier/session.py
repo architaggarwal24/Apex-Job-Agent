@@ -16,8 +16,6 @@ routes decide what is allowed from the stage, not from this state.
 
 import json
 import logging
-import random
-import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field, asdict
 from datetime import datetime
@@ -43,20 +41,6 @@ class State(str, Enum):
     DONE         = "done"
     FAILED       = "failed"
     SKIPPED      = "skipped"
-
-    @property
-    def is_terminal(self):
-        return self in (State.DONE, State.FAILED, State.SKIPPED)
-
-    @property
-    def step_num(self) -> int:
-        order = [State.IDLE, State.ANALYZING, State.FILLING,
-                 State.AWAITING, State.REFILLING, State.REVIEW,
-                 State.SUBMITTING, State.DONE]
-        try:
-            return order.index(self) + 1
-        except ValueError:
-            return 0
 
 
 @dataclass
@@ -295,9 +279,19 @@ class Orchestrator:
         answer; what else happens depends on its remember mode: 'once' stores
         nothing anywhere else, anything else also goes to the profile (as
         before) and to the answer bank."""
+        from db.profile_db import CORRECTABLE_FIELDS
         s = self.session
-        self.profile_db.set_many({k: v for k, v in answers.items() if modes.get(k) != "once"},
-                                 source="user_prompt")
+        # The keys come from the job page (an adapter's key or the LLM's field_key), so a
+        # per-application answer may only update the master profile for a key that is one
+        # of THIS application's own prompts AND an ordinary, correctable profile fact.
+        # Work authorization, sponsorship and identity fields are never rewritten here:
+        # the same label means different things on different employers' forms.
+        prompt_keys = {p["field_key"] for p in s.missing_prompts}
+
+        def to_profile(key: str) -> bool:
+            return modes.get(key) != "once" and key in prompt_keys and key in CORRECTABLE_FIELDS
+
+        self.profile_db.set_many({k: v for k, v in answers.items() if to_profile(k)}, source="user_prompt")
         bank = self._bank()
         for p in s.missing_prompts:
             key, value = p["field_key"], (answers.get(p["field_key"]) or "")
@@ -306,7 +300,7 @@ class Orchestrator:
             mode = modes.get(key, "auto")
             confirmed = s.bank_confirm.pop(key, None)
             s.application_answers[normalize_question(p["label"])] = value
-            self.profile_db.resolve_missing(p["id"], value, store=mode != "once")
+            self.profile_db.resolve_missing(p["id"], value, store=to_profile(key))
             if bank is None or mode == "once":
                 continue
             if mode == "auto" and confirmed and value.strip() == confirmed["suggested"].strip():
@@ -342,7 +336,7 @@ class Orchestrator:
         if corrections:
             s.corrections = corrections
             self._apply_corrections(corrections)
-        self._use_reviewed_values(only_user=bool(corrections))
+        approved = self._use_reviewed_values(only_user=bool(corrections))
 
         # Dry run is read from SettingsDB (UI-managed) with .env as fallback.
         # When enabled, the form is filled and screenshotted exactly as
@@ -357,7 +351,9 @@ class Orchestrator:
 
         profile = self.profile_db.summary()
         result, settled = self._execute("submit", "Submit", profile, emit,
-                                        {"corrections": corrections, "dry_run": dry_run})
+                                        {"corrections": corrections, "dry_run": dry_run,
+                                         # what the submit pass may send (absent: nothing to check)
+                                         **({"approved": approved} if approved is not None and not corrections else {})})
         if settled is not None:
             return settled
         return self._finish_submit(result, dry_run, emit)
@@ -456,19 +452,24 @@ class Orchestrator:
         form code puts on the form ahead of anything it works out afresh. With free-text
         corrections (only_user) just the values you set yourself are kept, so the corrections
         can change the rest. No packet (an application reviewed the older way) or one that
-        cannot be read: nothing changes and the form is analysed afresh."""
+        cannot be read: nothing changes and the form is analysed afresh.
+
+        Returns the packet's full {question: value} - what the submit pass is allowed
+        to send - or None when there is no packet to hold it to."""
         try:
             from applier import review
             from db.review_db import ReviewStore
             packet = ReviewStore(self._packet_owner(), self.jobs_db.path).get(self.job_id)
             reviewed = review.reviewed_answers(packet, only_user=only_user)
+            approved = review.reviewed_answers(packet) if packet else None
         except Exception:
             logger.exception(f"[Session {self.job_id[:8]}] could not read the review packet; "
                              "the form will be analysed afresh")
-            return
+            return None
         if reviewed:
             self.session.application_answers.update(reviewed)
             self.session.save()
+        return approved
 
     @staticmethod
     def _dry_run_enabled() -> bool:
