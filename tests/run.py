@@ -51,6 +51,11 @@ def main(argv=None) -> int:
     ap.add_argument("-j", "--jobs", type=int, default=min(4, os.cpu_count() or 2))
     ap.add_argument("--fast", action="store_true", help="skip the files that start a real browser")
     args = ap.parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):              # a Windows console cannot show every character the tests
+        try:                                             # print (browser-use logs emoji): escape those, never crash
+            stream.reconfigure(errors="backslashreplace")
+        except (AttributeError, ValueError):
+            pass
 
     groups = split(modules(args.fast), max(1, args.jobs))
     started = time.monotonic()

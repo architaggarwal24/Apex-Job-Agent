@@ -91,7 +91,7 @@ class RegistryTests(unittest.TestCase):
     def _tmp_module(self, source: str, name: str):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        (Path(tmp.name) / f"{name}.py").write_text(source)
+        (Path(tmp.name) / f"{name}.py").write_text(source, encoding="utf-8")
         sys.path.insert(0, tmp.name)
         self.addCleanup(lambda: sys.path.remove(tmp.name))
         self.addCleanup(lambda: sys.modules.pop(name, None))

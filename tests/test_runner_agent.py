@@ -343,7 +343,8 @@ class ScriptedProvider:
         self.phase += 1
         n = self.phase
         if n == 1:
-            pdf = re.search(r"(/[^\s'\"<>]+\.pdf)", self.text(kw["messages"])).group(1)
+            # the path browser-use offers for uploads: /tmp/... here, C:\Users\... on Windows (spaces allowed)
+            pdf = re.findall(r"<available_file_paths>([^\n<]+?\.pdf)\s*\n", self.text(kw["messages"]))[-1]
             actions = [{"input": {"index": idx(r"\[(\d+)\]<input name=name"), "text": "Priya Sharma"}},
                        {"input": {"index": idx(r"\[(\d+)\]<input name=email"), "text": "priya@example.com"}},
                        {"input": {"index": idx(r"\[(\d+)\]<textarea name=why"), "text": "I build robots"}},
