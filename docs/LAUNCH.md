@@ -78,7 +78,8 @@ app and the policy agree). Have a lawyer in India read them before launch. Point
 - [ ] Commit and push everything; the Tests workflow should be green.
 - [ ] Make the app repository private (Settings > General > Danger zone). On GitHub Free, private
       repositories get 2,000 Actions minutes a month and Windows minutes count double: a release build
-      takes about 20 minutes, so about 40 of them. Each push's tests use about 3.
+      takes about 20 minutes, so about 40 of them. Each push's tests use about 15 (the Windows test job
+      counts double); if that gets tight, delete the `python-windows` job in `.github/workflows/tests.yml`.
 - [ ] Tag and push: `git tag v0.1.0` then `git push origin v0.1.0`. The version must match
       `VERSION` in `core/config.py` (a test checks the app's four copies agree).
 - [ ] Actions > Desktop release: wait for it to finish (about 15-20 minutes). Check the warnings:

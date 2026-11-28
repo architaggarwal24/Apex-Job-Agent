@@ -17,9 +17,10 @@ ROOT = Path(__file__).resolve().parent.parent      # the code (and the built UI)
 # (%APPDATA%\com.apex.desktop on Windows), so installing or updating Apex never
 # touches your data.
 HOME = Path(os.getenv("APEX_HOME") or ROOT).expanduser()
-load_dotenv(HOME / ".env")
-if HOME != ROOT:
-    load_dotenv(ROOT / ".env")                         # defaults shipped beside the code, if any
+if not os.getenv("APEX_NO_DOTENV"):                    # the test suite sets it: tests never read your .env
+    load_dotenv(HOME / ".env")
+    if HOME != ROOT:
+        load_dotenv(ROOT / ".env")                     # defaults shipped beside the code, if any
 
 
 class Config:

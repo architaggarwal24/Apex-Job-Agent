@@ -30,6 +30,7 @@ from core.browser import detect_captcha, is_login_wall, wait_for_manual_login
 from applier.form_analyzer import extract_fields, analyze, FormAnalysis
 from applier.form_filler import execute, click_next, click_submit
 from applier.site_type import detect_site_type
+from applier.origin import is_web_url, landing_problem
 
 logger = logging.getLogger(__name__)
 
@@ -106,6 +107,8 @@ def run_application(
     _log(emit, f"Opening application: {job.get('url','')}")
 
     # ── Step 1: Navigate ──────────────────────────────────────────
+    if not is_web_url(job.get("url", "")):
+        return _fail("This job's link is not a web address, so it was not opened.")
     try:
         page.goto(job["url"], timeout=30000, wait_until="networkidle")
         time.sleep(random.uniform(1.5, 3.0))
@@ -157,6 +160,9 @@ def run_application(
 
     # ── Step 3: Wait for form to be ready ─────────────────────────
     _wait_for_form(page)
+    problem = _off_site(page, job, emit)                  # applier/origin.py: before anything is typed
+    if problem:
+        return _fail(problem)
 
     if detect_captcha(page):
         return _fail("CAPTCHA after clicking apply")
@@ -242,6 +248,8 @@ def run_iteration2(
 
     _log(emit, "Re-opening form for iteration 2 (filling missing fields)")
 
+    if not is_web_url(job.get("url", "")):
+        return _fail("This job's link is not a web address, so it was not opened.")
     try:
         page.goto(job["url"], timeout=30000, wait_until="networkidle")
         time.sleep(random.uniform(1.5, 3.0))
@@ -261,9 +269,12 @@ def run_iteration2(
         }
 
     if not _page_has_form(page):
-        _click_apply_button(page, emit)
+        _, page = _click_apply_button(page, emit)          # the form may be in the tab Apply opened
 
     _wait_for_form(page)
+    problem = _off_site(page, job, emit)
+    if problem:
+        return _fail(problem)
 
     review_fields = []
     for page_num in range(8):
@@ -341,6 +352,8 @@ def run_submit(
     screenshots = []
     _log(emit, "Re-opening form for final submission")
 
+    if not is_web_url(job.get("url", "")):
+        return _fail("This job's link is not a web address, so it was not opened.")
     try:
         page.goto(job["url"], timeout=30000, wait_until="networkidle")
         time.sleep(random.uniform(1.5, 3.0))
@@ -355,9 +368,12 @@ def run_submit(
         return _run_submit_click_only(page, job, emit, dry_run)
 
     if not _page_has_form(page):
-        _click_apply_button(page, emit)
+        _, page = _click_apply_button(page, emit)          # the form may be in the tab Apply opened
 
     _wait_for_form(page)
+    problem = _off_site(page, job, emit)
+    if problem:
+        return _fail(problem)
 
     submitted = False
     for page_num in range(8):
@@ -637,6 +653,14 @@ def _report_page(page, emit, page_num: int):
     n, total = _form_progress(page, page_num)
     _step(emit, "form_page", f"Form page {n} of {total}" if total else f"Form page {n}",
           page=n, total=total)
+
+
+def _off_site(page, job: dict, emit=None) -> str | None:
+    """Why this page must not be filled in for this job (applier/origin.py), or None."""
+    problem = landing_problem(_page_url(page), job)
+    if problem:
+        _log(emit, problem, warn=True)
+    return problem
 
 
 def _page_url(page) -> str:

@@ -12,7 +12,9 @@ google-genai>=1.65.0        # gemini (Google's current SDK; google-generativeai 
 # Browser automation
 playwright>=1.40.0
 # The browser agent on the runner (runner/agent.py); without it the built-in form filler is used
-browser-use>=0.13.0,<1.0   # 1.0 is a rewrite with a different API
+# Stays below 1.0 on purpose: browser-use 1.x has the AI write Python that runs on this computer as you, unsandboxed
+# (its own docs: "not a sandbox"), and job pages are written by strangers. 0.x only clicks and types in the browser.
+browser-use>=0.13.0,<1.0
 
 # Job-board search without a login (LinkedIn guest search, Indeed's job API, Naukri's search API)
 python-jobspy>=1.4.1

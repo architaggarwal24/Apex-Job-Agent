@@ -27,9 +27,13 @@ it was audited and passes now.
   **before** any body byte is read, then counts the bytes as they arrive (`RunnerUploadGuardTests`).
 - **Unbounded PDF decompression on resume upload.** Mitigated: there is a 5 MB upload cap, a 6-page
   extraction cap, and the parse runs off the event loop with a timeout.
-- **First apply pass is not bound to the queued job's origin.** Still open. It needs a design decision
-  about which redirects (job board to company ATS) count as the same application. It is tracked here,
-  not fixed silently.
+- **First apply pass is not bound to the queued job's origin.** Fixed (`applier/origin.py`). Before any
+  field is typed, in the first pass, the refill and the submit, the page the Apply button led to must be on
+  the site of the form being applied on or of its listing, on a known application or job-board site (the
+  same list the browser agent is held to), or on the hiring company's own site judged strictly by its name.
+  Anywhere else, the pass stops, fills nothing and says where the button led. Job links that are not
+  http(s) are never opened. The refill and submit passes now also follow the tab the Apply button opens
+  (they used to keep the listing page). Tests: `tests/test_origin.py`, `UniversalStepTests`.
 
 ## Also fixed while verifying
 

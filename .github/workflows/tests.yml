@@ -1,5 +1,5 @@
 # .github/workflows/tests.yml
-# Runs the unit tests and builds the web UI on pushes to main and on every pull request.
+# Runs the unit tests (Linux and Windows) and builds the web UI on pushes to main and on every pull request.
 name: Tests
 
 on:
@@ -43,6 +43,35 @@ jobs:
           else
             python -m playwright install --with-deps chromium
           fi
+      - name: Unit tests (one process per core)
+        run: python tests/run.py
+
+  # The same suite on Windows, where most people run Apex: catches what Linux cannot see (file locks,
+  # the cp1252 codepage, Chromium's Windows quirks). Windows minutes count double on private repositories.
+  python-windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+      - name: Install
+        run: pip install -r requirements.txt
+      - name: Playwright version
+        id: pw
+        shell: bash
+        run: echo "version=$(python -c 'import importlib.metadata as m; print(m.version("playwright"))')" >> "$GITHUB_OUTPUT"
+      - name: Cache Chromium
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~\AppData\Local\ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      - name: Chromium
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: python -m playwright install chromium
       - name: Unit tests (one process per core)
         run: python tests/run.py
 

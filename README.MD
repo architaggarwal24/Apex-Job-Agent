@@ -255,7 +255,9 @@ python -m unittest tests.test_lifecycle -v      # one file
 To run the quick tests before every push, turn on the hook once per clone:
 `git config core.hooksPath .githooks` (skip it for one push with `git push --no-verify`).
 
-The suite is plain `unittest` (about 1,800 tests) and uses real throwaway SQLite files rather than mocks. The
+The suite is plain `unittest` (about 1,800 tests) and uses real throwaway SQLite files rather than mocks.
+It never touches your own Apex: every run gets a throwaway data folder, ignores your `.env` and makes no
+AI calls. Running all files in one process: `python -m unittest discover -s tests -t .` (keep `-t .`). The
 HTTP-layer tests (auth gate, routes, WebSocket) need FastAPI and skip themselves without it, so run
 `pip install -r requirements.txt` first. If one of those fails, believe the test first.
 

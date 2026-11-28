@@ -56,13 +56,9 @@ EXCLUDED_ACTIONS = ["search", "save_as_pdf", "write_file", "replace_file", "read
                     "close"]               # and no closing the tabs other applications wait in (they are locked meanwhile)
 
 # Job-application systems and job boards an application may pass through (their sign-in
-# pages included - the agent stops there and you log in).
-KNOWN_DOMAINS = ("greenhouse.io", "lever.co", "myworkdayjobs.com", "myworkday.com", "workday.com", "ashbyhq.com",
-                 "smartrecruiters.com", "icims.com", "jobvite.com", "bamboohr.com", "workable.com", "recruitee.com",
-                 "breezy.hr", "teamtailor.com", "personio.de", "personio.com", "successfactors.com", "taleo.net",
-                 "oraclecloud.com", "darwinbox.in", "keka.com", "zohorecruit.com", "zohorecruit.in", "freshteam.com",
-                 "linkedin.com", "indeed.com", "naukri.com", "instahyre.com", "wellfound.com", "cutshort.io")
-_SECOND_LEVEL = {"co", "com", "net", "org", "ac", "gov", "edu"}
+# pages included - the agent stops there and you log in). One list for the agent and the
+# built-in filler: applier/origin.py.
+from applier.origin import KNOWN_APPLY_SITES as KNOWN_DOMAINS, site_of  # noqa: E402
 
 
 def available() -> str | None:
@@ -73,7 +69,8 @@ def available() -> str | None:
         return f"browser-use is not installed on this computer ({type(e).__name__})"
     version = _bu_version()
     if version and version.split(".")[0].isdigit() and int(version.split(".")[0]) >= 1:
-        # 1.0 is a rewrite (no BrowserSession, no browser_use.llm.openai): the agent below speaks 0.x
+        # 1.x has the AI write Python that runs here as you, with no sandbox; job pages are written by
+        # strangers, so Apex keeps the 0.x agent, which can only click and type (requirements.txt)
         return f"browser-use {version} is installed, but Apex needs 0.13 or later 0.x (pip install \"browser-use>=0.13,<1.0\")"
     return None
 
@@ -84,14 +81,6 @@ def _bu_version() -> str:
         return version("browser-use")
     except Exception:
         return ""
-
-
-def site_of(host: str) -> str:
-    """boards.greenhouse.io -> greenhouse.io; jobs.tata.co.in -> tata.co.in."""
-    parts = [p for p in (host or "").lower().split(".") if p]
-    if len(parts) >= 3 and parts[-2] in _SECOND_LEVEL and len(parts[-1]) == 2:
-        return ".".join(parts[-3:])
-    return ".".join(parts[-2:])
 
 
 def allowed_domains(url: str) -> list[str]:

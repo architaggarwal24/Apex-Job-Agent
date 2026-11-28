@@ -635,13 +635,44 @@ class UniversalStepTests(unittest.TestCase):
     def test_the_second_pass_and_the_final_submit_report_steps_too(self):
         page = FakePage(["Step 1 of 2", "Step 2 of 2"])
         with mock.patch.object(universal, "click_submit", lambda *a, **k: True):
-            universal.run_iteration2(page, {"job_id": "j1", "url": "u", "title": "t", "company": "c",
+            universal.run_iteration2(page, {"job_id": "j1", "url": "https://example.com/job", "title": "t", "company": "c",
                                             "source": "linkedin"}, {}, ["ctc"], emit=self.emit)
         names = [s for s, _ in self.steps()]
         self.assertEqual(names[0], "opened_page")
         self.assertEqual(self.steps()[0][1], "Re-opened the job page")
         self.assertIn("form_page", names)
         self.assertIn("filled_fields", names)
+
+    JOB = {"job_id": "j1", "url": "https://jobs.lever.co/acme/1", "title": "Dev", "company": "Acme Corp", "source": "linkedin"}
+
+    def test_a_form_on_an_unrelated_site_is_never_filled(self):
+        page = FakePage(["Step 1 of 1"])
+        page.url = "https://acme-careers-login.net/apply"            # where the Apply button led
+        filled = []
+        with mock.patch.object(universal, "execute", lambda *a, **k: filled.append(1) or ([], [])):
+            for run in (lambda: universal.run_application(page, self.JOB, {}, emit=self.emit),
+                        lambda: universal.run_iteration2(page, self.JOB, {}, ["ctc"], emit=self.emit),
+                        lambda: universal.run_submit(page, self.JOB, {}, emit=self.emit, dry_run=True)):
+                out = run()
+                self.assertFalse(out["success"])
+                self.assertIn("acme-careers-login.net", out["error"])
+        self.assertEqual(filled, [], "not one field was typed")
+
+    def test_the_company_site_and_known_application_sites_are_filled(self):
+        for where in ("https://jobs.lever.co/acme/1/apply", "https://acme.wd5.myworkdayjobs.com/en/job/1",
+                      "https://careers.acmecorp.com/apply/1", "https://acme.com/careers/1"):
+            page = FakePage(["Step 1 of 1"])
+            page.url = where
+            self.assertTrue(universal.run_application(page, self.JOB, {}, emit=self.emit)["success"], where)
+
+    def test_a_job_link_that_is_not_a_web_address_is_never_opened(self):
+        page = FakePage(["Step 1 of 1"])
+        page.goto = mock.Mock()
+        for url in ("javascript:alert(1)", "file:///etc/passwd", "u", ""):
+            out = universal.run_application(page, {**self.JOB, "url": url}, {}, emit=self.emit)
+            self.assertFalse(out["success"])
+            self.assertIn("not a web address", out["error"])
+        page.goto.assert_not_called()
 
     def test_emitting_never_raises_even_if_the_listener_does(self):
         def bad(event, data):

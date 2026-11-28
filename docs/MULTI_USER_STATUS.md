@@ -20,7 +20,7 @@ leave it that way until every item under "Blocking" is done.
 | Placeholder secrets | every value shipped in this repo (`change_me`, `change_this_to_random_string`, empty, < 32 chars) is refused as a signing key |
 | Job-site passwords | none stored anywhere, ever |
 
-Run the tests: `python3 -m unittest discover -s tests -v`
+Run the tests: `python tests/run.py`
 
 **Verification caveat.** The database, hashing, encryption, throttle and
 token logic ran and passed in the authoring sandbox — and the isolation

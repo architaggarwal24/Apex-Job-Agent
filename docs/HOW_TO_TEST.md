@@ -30,9 +30,9 @@ cd frontend && npm install && npm run build && cd ..
 python tests/run.py
 ```
 
-- [ ] Everything passes (`python -m unittest discover -s tests -v` runs the same tests in one process). Some tests are skipped on purpose: HTTP tests without `fastapi`/`httpx`, UI/theme tests without Node, SIGINT tests on Windows.
+- [ ] Everything passes (`python -m unittest discover -s tests -t . -v` runs the same tests in one process). Some tests are skipped on purpose: HTTP tests without `fastapi`/`httpx`, UI/theme tests without Node, SIGINT tests on Windows.
 - [ ] Single module example: `python -m unittest tests.test_lifecycle -v`.
-- [ ] Note that about 76 tests make live model calls; set a provider key in `.env` first or expect those to take longer/fail without one.
+- [ ] The suite never touches your own Apex: each run gets a throwaway data folder, ignores your `.env` and makes no AI calls (`tests/__init__.py`).
 
 ### 0.3 Start the server
 
@@ -473,6 +473,6 @@ Known, documented and accepted for a single-owner deployment — re-check they s
 
 ## 10. Final pass
 
-- [ ] `python -m unittest discover -s tests` still passes after your manual session.
+- [ ] `python tests/run.py` still passes after your manual session, and your `data/` folder is unchanged by it.
 - [ ] `cd frontend && npm run build` still succeeds.
 - [ ] One Ctrl+C stops the server cleanly; `data/` contains no plaintext keys (`grep -r "apxr_\|sk-" data/` finds nothing readable; the DB values are Fernet blobs starting with `gAAAA`).
