@@ -9,10 +9,14 @@ import NotConfigured from './NotConfigured'
 export function Forgot() {
   const [email, setEmail] = useState('')
   const [msg, setMsg] = useState(null)
+  const [busy, setBusy] = useState(false)
   const send = async e => {
     e.preventDefault()
+    if (busy) return
     if (!email) return setMsg({ err: 'Enter the email you signed up with.' })
+    setBusy(true)
     const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}/reset/` })
+    setBusy(false)
     setMsg(error ? { err: error.message } : { ok: `If ${email} has an account, a reset link is on its way.` })
   }
   return (
@@ -23,7 +27,7 @@ export function Forgot() {
         <div className="fg"><label htmlFor="email">Email</label>
           <input id="email" className="in" type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} /></div>
         {msg?.err && <p className="err" role="alert">{msg.err}</p>}{msg?.ok && <p className="ok" role="status">{msg.ok}</p>}
-        <button className="btn primary" style={{ width: '100%' }}>Send reset link</button>
+        <button className="btn primary" style={{ width: '100%' }} disabled={busy}>{busy ? 'Sending…' : 'Send reset link'}</button>
       </form>}
       <p className="alt"><Link className="link" href="/signin/">Back to sign in</Link></p>
     </div>
@@ -35,6 +39,7 @@ export function Reset() {
   const [ready, setReady] = useState(false)
   const [pw, setPw] = useState('')
   const [msg, setMsg] = useState(null)
+  const [busy, setBusy] = useState(false)
   useEffect(() => {
     if (!supabase) return undefined
     supabase.auth.getSession().then(({ data }) => setReady(!!data.session))
@@ -43,8 +48,11 @@ export function Reset() {
   }, [])
   const save = async e => {
     e.preventDefault()
+    if (busy) return
     if (pw.length < 8) return setMsg({ err: 'Use at least 8 characters.' })
+    setBusy(true)
     const { error } = await supabase.auth.updateUser({ password: pw })
+    setBusy(false)
     if (error) return setMsg({ err: error.message })
     router.replace('/dashboard/')
   }
@@ -58,7 +66,7 @@ export function Reset() {
             <input id="pw" className="in" type="password" autoComplete="new-password" value={pw} onChange={e => setPw(e.target.value)} />
             <div className="hint">At least 8 characters.</div></div>
           {msg?.err && <p className="err" role="alert">{msg.err}</p>}
-          <button className="btn primary" style={{ width: '100%' }}>Save password</button>
+          <button className="btn primary" style={{ width: '100%' }} disabled={busy}>{busy ? 'Saving…' : 'Save password'}</button>
         </form>}
     </div>
   )

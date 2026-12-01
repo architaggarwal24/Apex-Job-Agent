@@ -22,7 +22,7 @@ export function medianView(v) {
 // The queue's daily budget: applied today against the limit (0 = no limit).
 export function budget(applied, limit) {
   const a = Math.max(0, Number(applied) || 0), l = Math.max(0, Number(limit) || 0)
-  if (!l) return { text: `${a} today · no daily limit`, pct: null, full: false }
+  if (!l) return { text: `${a} today, no daily limit`, pct: null, full: false }
   return { text: `${a} / ${l} today`, pct: Math.min(100, Math.round(a / l * 100)), full: a >= l }
 }
 

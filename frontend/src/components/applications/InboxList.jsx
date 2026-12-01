@@ -65,10 +65,10 @@ export default function InboxList({ rows, cursor, openId, selected, onSelect, on
             <Sc n={fitOf(a)} kind={a.fit_kind} />
             <div className="il-main">
               <div className="il-t">{a.title}</div>
-              <div className="il-c">{a.company}{a.location ? ` · ${a.location}` : ''}
-                {a.stage === 'needs_you' && a.blocked_reason && <span className="why"> · ⚠ {reasonLabel(a.blocked_reason)}</span>}
-                {!['found', 'needs_you'].includes(a.stage) && <span> · {stageLabel(a.stage)}</span>}
-                {a.stale && <span className="why"> · stale</span>}</div>
+              <div className="il-c">{a.company}{a.location ? `, ${a.location}` : ''}
+                {a.stage === 'needs_you' && a.blocked_reason && <span className="why">, ⚠ {reasonLabel(a.blocked_reason)}</span>}
+                {!['found', 'needs_you'].includes(a.stage) && <span>, {stageLabel(a.stage)}</span>}
+                {a.stale && <span className="why">, stale</span>}</div>
             </div>
             <span className="il-form" title={form ? 'Applies on the company’s own form: no job-board account needed' : ''}>{form ? `→ ${form}` : ''}</span>
             <span className="il-src">{a.source}</span>

@@ -5,7 +5,8 @@
 // useLiveEvents(onEvent): this user's stage changes from GET /api/events/stream
 // (server-sent events; server/sse.py). If the stream can't be held open - it keeps
 // failing, or EventSource is missing - it falls back to calling onEvent(null) every
-// POLL_MS so the page reloads by polling instead. Returns "live" | "polling" | "connecting".
+// POLL_MS so the page reloads by polling instead. It also reloads on focus and on coming back
+// online. Returns "live" | "polling" | "connecting".
 //
 // useShortcuts(map, enabled): keydown -> map[key](event). Ignored while typing in an
 // input, textarea, select or contenteditable, and with Ctrl/Alt/Meta held.
@@ -18,6 +19,19 @@ export function useLiveEvents(onEvent) {
   const cb = useRef(onEvent)
   cb.current = onEvent
   const [mode, setMode] = useState('connecting')
+
+  // stale-while-revalidate: what is on screen stays; coming back to the window or back
+  // online reloads it once (at most every 10 s), since a sleeping computer misses events
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined
+    let last = Date.now()
+    const again = () => {
+      if (document.visibilityState !== 'visible' || Date.now() - last < 10000) return
+      last = Date.now(); cb.current(null)
+    }
+    window.addEventListener('focus', again); window.addEventListener('online', again); document.addEventListener('visibilitychange', again)
+    return () => { window.removeEventListener('focus', again); window.removeEventListener('online', again); document.removeEventListener('visibilitychange', again) }
+  }, [])
 
   useEffect(() => {
     let es = null, timer = null, failures = 0, stopped = false

@@ -38,7 +38,7 @@ export function optionNote(id, runners) {
       if (d.drivable) return `${label}: ${d.name}`
       const alt = report.found[0]
       return `${label}: ${d.name} — can't be driven, so ${alt ? LABEL[alt] : 'the built-in Chromium'} is used`
-    }).join(' · ')
+    }).join(', ')
   }
   const on = runners.filter(r => r.report.found.includes(id)).map(r => r.label)
   return on.length ? `Installed on ${list(on)}` : `Not found on ${list(runners.map(r => r.label))}`

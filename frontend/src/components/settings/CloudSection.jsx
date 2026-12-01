@@ -39,7 +39,7 @@ export default function CloudSection({ owner }) {
             your <code>.env</code> and restart Apex.</div>)
         : st.connected ? (<>
           <div className="row" style={{ justifyContent: 'space-between', marginBottom: 'var(--sp2)' }}>
-            <div><b>Signed in as {st.email}</b><div className="m">Last sent: {when(st.last_sync)} · from {st.device}</div></div>
+            <div><b>Signed in as {st.email}</b><div className="m">Last sent: {when(st.last_sync)}, from {st.device}</div></div>
             <div className="row">
               <button className="btn primary" disabled={!!busy} onClick={() => run('sync', '/api/cloud/sync', undefined,
                 r => `Sent ${r.sent.applications} applications and ${r.sent.profile_fields} profile fields`)}>

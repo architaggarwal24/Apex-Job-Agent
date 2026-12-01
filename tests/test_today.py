@@ -147,7 +147,7 @@ class TodayJsTests(unittest.TestCase):
     def test_budget_and_countdown(self):
         self.assertEqual(self.o["budget"], [{"text": "3 / 10 today", "pct": 30, "full": False},
                                             {"text": "12 / 10 today", "pct": 100, "full": True},
-                                            {"text": "4 today · no daily limit", "pct": None, "full": False}])
+                                            {"text": "4 today, no daily limit", "pct": None, "full": False}])
         self.assertEqual(self.o["countdown"], ["in 1h 01m 05s", "in 3m 00s", "now", "", ""])
 
 

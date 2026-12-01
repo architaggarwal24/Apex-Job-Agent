@@ -43,7 +43,7 @@ export function SearchBar() {
           <motion.div key="pill" className="search-pill" role="status" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }}>
             <Loader2 className="lucide spin" aria-hidden="true" />
             <span className="sp-now">{s.cancelled ? 'Cancelling…' : s.current || 'Searching'}</span>
-            <span className="m">{s.percent}% · {s.found} found · {fmtElapsed(s.elapsed)}</span>
+            <span className="m">{s.percent}%, {s.found} found, {fmtElapsed(s.elapsed)}</span>
             <Link href="/" className="m" style={{ textDecoration: 'underline' }}>details</Link>
           </motion.div>
         )}
@@ -70,7 +70,7 @@ export function SearchSteps() {
       <div className="row">
         <b>{s.running ? (s.cancelled ? 'Cancelling…' : s.current) : summary(s)}</b>
         <span className="spacer" />
-        <span className="m">{s.percent}% · {fmtElapsed(s.elapsed)}</span>
+        <span className="m">{s.percent}%, {fmtElapsed(s.elapsed)}</span>
       </div>
       <div className="search-track" aria-hidden="true"><motion.i initial={false} animate={{ width: `${s.percent}%` }} transition={{ duration: 0.5 }} /></div>
       <ol>{s.phases.map(p => {

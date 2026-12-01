@@ -334,7 +334,7 @@ export default function Workspace() {
   const canQueueSel = selIds.length && rows.filter(a => selected.has(a.job_id)).every(a => QUEUEABLE.includes(a.stage))
   const canSkipSel = selIds.length && rows.filter(a => selected.has(a.job_id)).every(a => SKIPPABLE.includes(a.stage))
   const summary = apps ? [counts.inbox && `${counts.inbox} to triage`, counts.needs && `${counts.needs} need you`, counts.review && `${counts.review} to review`,
-    counts.applied && `${counts.applied} applied`].filter(Boolean).join(' · ') || 'Nothing here yet' : 'Loading…'
+    counts.applied && `${counts.applied} applied`].filter(Boolean).join(', ') || 'Nothing here yet' : 'Loading…'
 
   return (
     <div className="ws">
@@ -343,7 +343,7 @@ export default function Workspace() {
           <h1>Applications</h1>
           <p className="sub">{summary}
             <span className={`live ${liveMode}`} title={liveMode === 'live' ? 'Live updates on' : 'Live stream unavailable - refreshing every 20 s'}>
-              <span className={`dot ${liveMode === 'live' ? 'g pulse' : liveMode === 'polling' ? 'y' : 'm'}`} />{liveMode === 'live' ? 'live' : liveMode === 'polling' ? 'polling' : '…'}
+              {liveMode === 'live' ? 'Up to date' : liveMode === 'polling' ? 'Refreshing every 20 s' : 'Connecting…'}
             </span></p>
         </div>
         <div className="ws-menu">

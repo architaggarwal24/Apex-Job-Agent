@@ -14,6 +14,7 @@ import LogoMark from './LogoMark'
 import { SearchBar } from './SearchProgress'
 import CommandPalette from './CommandPalette'
 import { useToast } from '@/lib/toast'
+import { useModKey } from '@/lib/keys'
 
 // Order matters — this is the sidebar order. The old /jobs, /apply, /tracking
 // and /setup URLs redirect to these pages (server/static_shell.py LEGACY_REDIRECTS).
@@ -33,6 +34,7 @@ const normalize = p => (p.length > 1 ? p.replace(/\/+$/, '') : p)
 
 export default function AppShell({ children }) {
   const pathname = normalize(usePathname() || '/')
+  const mod = useModKey()
   const [auth, setAuth] = useState(null)     // null = still checking
   const [prefs, setPrefs] = useState(DEFAULT_PREFS)
   const prefsRef = useRef(prefs)
@@ -90,8 +92,8 @@ export default function AppShell({ children }) {
         <div className="shell">
           <aside className="side">
             <div className="logo"><LogoMark /><span>Apex</span></div>
-            <button className="side-search" onClick={() => setPalette(true)} aria-label="Open the command palette (Ctrl+K)">
-              <Search className="lucide" aria-hidden="true" /><span>Jump to…</span><kbd>Ctrl K</kbd></button>
+            <button className="side-search" onClick={() => setPalette(true)} aria-label="Open the command palette" aria-keyshortcuts={mod === '⌘' ? 'Meta+K' : 'Control+K'}>
+              <Search className="lucide" aria-hidden="true" /><span>Jump to…</span><kbd>{mod} K</kbd></button>
             <nav className="side-nav" aria-label="Main">
               {NAV.map(n => {
                 const Icon = ICONS[n.href]

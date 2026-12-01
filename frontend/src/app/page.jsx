@@ -35,7 +35,7 @@ function Count({ n, label, href, tone, hint }) {
   const shown = useCountUp(n)
   return (
     <Link className="metric today-count" href={href} data-count={label} data-tone={tone} title={hint}>
-      <span className="l">{tone && <span className={`dot ${tone === 'warn' ? 'y' : 'g'} ${tone === 'warn' && n ? 'pulse' : ''}`} />}{label}</span>
+      <span className="l">{tone && <span className={`dot ${tone === 'warn' ? 'y' : 'g'}`} />}{label}</span>
       <span className="n">{shown ?? '—'}</span>
     </Link>
   )
@@ -50,7 +50,7 @@ function Waiting({ apps }) {
   const row = (a, label, href) => (
     <Link key={a.job_id} className="wait-row" href={href} data-waiting={a.job_id}>
       <span className={`badge ${a.stage === 'needs_you' ? 'b-wait' : 'b-fill'}`}>{label}</span>
-      <span className="wait-t"><b>{a.title}</b><span className="m"> · {a.company}</span></span>
+      <span className="wait-t"><b>{a.title}</b><span className="m">, {a.company}</span></span>
       <span className="m mono">{a.days_in_stage != null ? `${a.days_in_stage}d` : ''}</span>
       <ArrowRight className="lucide" aria-hidden="true" />
     </Link>)
@@ -75,7 +75,7 @@ function FollowUps({ items, reload, flash }) {
     <div key={f.id} className="fu" data-follow-up={f.id}>
       <div className="row">
         <b>{KIND[f.kind] || f.kind}</b>
-        <Link className="link-btn" href={`/applications?job=${encodeURIComponent(f.job_id)}`}>{f.title} · {f.company}</Link>
+        <Link className="link-btn" href={`/applications?job=${encodeURIComponent(f.job_id)}`}>{f.title}, {f.company}</Link>
         <span className="m">due {when(f.status === 'snoozed' ? f.snoozed_until : f.due_at)}</span>
       </div>
       <pre className="pn-draft">{f.draft_text || 'No draft yet - write your own message.'}</pre>
@@ -115,7 +115,7 @@ function Queue({ owner, flash }) {
         <span className="spacer" />
         <button className="btn sm" disabled={!owner || busy} title={owner ? '' : OWNER_ONLY} onClick={toggle}>{q.paused ? <Play className="lucide" /> : <Pause className="lucide" />}{q.paused ? 'Resume' : 'Pause'}</button>
       </div>
-      {q.current_job && <div className="m" style={{ marginTop: '.5rem' }}>Now: {q.current_job.title} · {q.current_job.company}</div>}
+      {q.current_job && <div className="m" style={{ marginTop: '.5rem' }}>Now: {q.current_job.title}, {q.current_job.company}</div>}
       <div className="budget" title="Applied today against the daily limit">
         <div className="row"><span className="m">Today's budget</span><span className="spacer" /><b data-budget>{b.text}</b></div>
         {b.pct !== null && <div className={`budget-bar ${b.full ? 'full' : ''}`}><i style={{ width: `${b.pct}%` }} /></div>}

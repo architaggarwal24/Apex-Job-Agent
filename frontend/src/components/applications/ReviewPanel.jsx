@@ -170,7 +170,7 @@ export default function ReviewPanel({ app, onChanged, onNext, flash, keys = fals
         {packet && <span className="m">{packet.flagged} flagged of {packet.fields.length}</span>}
       </div>
       {help && <div className="card help" role="dialog" aria-label="Keyboard shortcuts">
-        <b>Review keys</b><div><kbd>A</kbd> approve · <kbd>E</kbd> edit the first flagged field · <kbd>S</kbd> skip · <kbd>N</kbd> next · <kbd>?</kbd> this help</div>
+        <b>Review keys</b><div><kbd>A</kbd> approve, <kbd>E</kbd> edit the first flagged field, <kbd>S</kbd> skip, <kbd>N</kbd> next, <kbd>?</kbd> this help</div>
         <div className="m">Keys are ignored while you type in a field.</div></div>}
       {packet ? (fields.length ? (
         <div style={{ overflowX: 'auto' }}><table className="rv-table" aria-label="Fields">

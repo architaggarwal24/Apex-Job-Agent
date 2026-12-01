@@ -75,7 +75,7 @@ function Timeline({ events }) {
       const text = d.message || d.note || d.reason || ''
       return (
         <li key={e.id} className={`tl-${e.kind}`}>
-          <div className="m">{when(e.at)} · {e.actor}</div>
+          <div className="m">{when(e.at)}, {e.actor}</div>
           <div>{e.kind === 'step' ? <b>{text || d.step}</b>
             : <><b>{e.from_stage ? `${stageLabel(e.from_stage)} → ` : ''}{stageLabel(e.to_stage)}</b>{e.kind === 'migrated' ? ' (migrated)' : ''}{text ? ` — ${text}` : ''}</>}</div>
           {e.screenshot && <a className="link-btn" href={`/screenshots/${encodeURIComponent(e.screenshot)}`} target="_blank" rel="noreferrer">screenshot</a>}

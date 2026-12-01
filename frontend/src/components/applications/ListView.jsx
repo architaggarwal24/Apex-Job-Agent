@@ -20,7 +20,7 @@ export default function ListView({ rows, sort, setSort, cursor, openId, onOpen }
         <tbody>{rows.map(a => (
           <tr key={a.job_id} id={`card-${a.job_id}`} className={`${cursor === a.job_id ? 'cursor' : ''} ${openId === a.job_id ? 'open' : ''}`} onClick={() => onOpen(a.job_id)}>
             <td><span className={`chip ${scoreClass(a.ai_score)}`}>{a.ai_score ?? '—'}</span></td>
-            <td><div className="t">{a.title}</div><div className="m">{a.company}{a.location ? ` · ${a.location}` : ''}</div></td>
+            <td><div className="t">{a.title}</div><div className="m">{a.company}{a.location ? `, ${a.location}` : ''}</div></td>
             <td className="m">{a.source}</td>
             <td><span className="chip">{stageLabel(a.stage)}</span>
               {a.stage === 'needs_you' && a.blocked_reason && <div className="m">⚠ {reasonLabel(a.blocked_reason)}</div>}</td>

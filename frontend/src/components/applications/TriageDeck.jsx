@@ -61,7 +61,7 @@ function Card({ a, top, dir, onDecide, onOpen }) {
       </>}
       <div className="dc-co">
         <span className="dc-logo" style={{ '--h': hue(a.company) }} aria-hidden="true">{(a.company || '?').trim()[0]?.toUpperCase()}</span>
-        <span>{a.company}{a.location ? ` · ${a.location}` : ''}{(a.posted_at || a.found_at) ? ` · ${age(a.posted_at || a.found_at)}` : ''}</span>
+        <span>{a.company}{a.location ? `, ${a.location}` : ''}{(a.posted_at || a.found_at) ? `, ${age(a.posted_at || a.found_at)}` : ''}</span>
       </div>
       <h2 className="dc-title">{a.title}</h2>
       <div className="dc-pills">
@@ -78,7 +78,7 @@ function Card({ a, top, dir, onDecide, onOpen }) {
       </div>
       {top && <p className="dc-desc">{d ? (snippet(d.description) || 'No description saved for this posting.') : <span className="skel" style={{ display: 'block', height: '3.5em' }} />}</p>}
       <div className="dc-foot">
-        <span>{a.source}{a.posted_at ? ` · posted ${a.posted_at.slice(0, 10)}` : ''}</span>
+        <span>{a.source}{a.posted_at ? `, posted ${a.posted_at.slice(0, 10)}` : ''}</span>
         <button className="link-btn" onClick={() => onOpen(a.job_id)}>Details</button>
       </div>
     </motion.article>
@@ -98,17 +98,17 @@ function Rail({ apps, onOpen }) {
     <aside className="rail" aria-label="Queue and search">
       <section className="rail-box" data-rail="search">
         {s?.running
-          ? <div className="rail-live"><span className="dot r pulse" />{s.current || 'Searching'}<small>{s.percent}% · {s.new ?? 0} new</small></div>
+          ? <div className="rail-live"><span className="dot r" />{s.current || 'Searching'}<small>{s.percent}%, {s.new ?? 0} new</small></div>
           : <div className="rail-live idle"><span className="dot m" />No search running<Link className="link-btn" href="/">Run one</Link></div>}
       </section>
       <section className="rail-box" data-rail="queued">
         <h3>Queued <em>{queued.length}</em></h3>
-        {queued.length ? queued.slice(0, 5).map(a => row(a, fitOf(a) ?? '—', 'g', `${a.company} · ${a.stage === 'preparing' ? 'applying now…' : 'waiting'}`))
+        {queued.length ? queued.slice(0, 5).map(a => row(a, fitOf(a) ?? '—', 'g', `${a.company}, ${a.stage === 'preparing' ? 'applying now…' : 'waiting'}`))
           : <p className="m">Queue a card and it lands here.</p>}
       </section>
       <section className="rail-box" data-rail="needs">
         <h3>Needs you <em>{needs.length}</em></h3>
-        {needs.length ? needs.slice(0, 4).map(a => row(a, '!', 'r', `${a.company} · ${reasonLabel(a.blocked_reason) || 'waiting for you'}`))
+        {needs.length ? needs.slice(0, 4).map(a => row(a, '!', 'r', `${a.company}, ${reasonLabel(a.blocked_reason) || 'waiting for you'}`))
           : <p className="m">Nothing is stuck.</p>}
       </section>
     </aside>
@@ -140,7 +140,7 @@ export default function TriageDeck({ rows, apps, done, secsLeft, owner, onDecide
 
       <main className="deck-stage">
         <div className="deck-head">
-          <span data-deck-left>{rows.length ? `${rows.length} to go` : 'Inbox zero'}{done ? ` · ${done} decided` : ''}{secsLeft ? ` · about ${secsLeft} min left at your pace` : ''}</span>
+          <span data-deck-left>{rows.length ? `${rows.length} to go` : 'Inbox zero'}{done ? `, ${done} decided` : ''}{secsLeft ? `, about ${secsLeft} min left at your pace` : ''}</span>
         </div>
         <div className="deck-track" aria-hidden="true"><motion.i initial={false} animate={{ width: `${pct}%` }} transition={{ duration: 0.4 }} /></div>
         <div className="deck" aria-live="polite">
@@ -164,7 +164,7 @@ export default function TriageDeck({ rows, apps, done, secsLeft, owner, onDecide
                     aria-label="Queue (right arrow or Q)"><ArrowRight className="lucide" /><small>Queue</small></button>
             <button className="dk open" onClick={() => onOpen(top.job_id)} aria-label="Details (up arrow or Enter)"><ArrowUp className="lucide" /><small>Details</small></button>
           </div>)}
-        {top && <p className="deck-keys" aria-hidden="true">← skip · → queue · ↓ later · ↑ details · Z undo · drag the card</p>}
+        {top && <p className="deck-keys" aria-hidden="true"><span>← skip</span><span>→ queue</span><span>↓ later</span><span>↑ details</span><span>Z undo</span><span>or drag the card</span></p>}
       </main>
 
       <Rail apps={apps} onOpen={onOpen} />

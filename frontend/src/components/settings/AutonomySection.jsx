@@ -49,15 +49,15 @@ function Preview({ rule, version }) {
   return (
     <div className="rule-preview">
       <div className="row m" data-rule-stats>
-        {s ? <>Ledger for {rule.site_type}: {s.reviewed} reviewed · success {pct(s.success_rate)} over the last {s.window} · {s.auto_approved} auto-approved · {s.failures_total} failures</>
+        {s ? <>Ledger for {rule.site_type}: {s.reviewed} reviewed, success {pct(s.success_rate)} over the last {s.window}, {s.auto_approved} auto-approved, {s.failures_total} failures</>
            : <>Applies to every site type — each job is judged on its own site type's ledger (table below).</>}
-        <span>· {p.auto_approved_today} auto-approved today</span>
+        <span>, {p.auto_approved_today} auto-approved today</span>
       </div>
       <div className="pn-h">Queued now: {p.would_submit} of {p.jobs.length} would auto-submit{p.dry_run ? ' (dry run: nothing is really sent)' : ''}</div>
       {p.jobs.length === 0 ? <div className="m">Nothing is queued.</div> : (
         <ul className="rule-jobs">{p.jobs.map(j => (
           <li key={j.job_id} className={j.would_submit ? 'yes' : 'no'} data-preview-job={j.job_id}>
-            <b>{j.would_submit ? '✓' : '✕'}</b> {j.title} · {j.company} <span className="m">({j.site_type}, score {j.ai_score ?? '—'})</span>
+            <b>{j.would_submit ? '✓' : '✕'}</b> {j.title}, {j.company} <span className="m">({j.site_type}, score {j.ai_score ?? '—'})</span>
             {j.would_submit ? (j.condition && <div className="m">{j.condition}</div>) : <div className="m">{j.reasons.join('; ')}</div>}
           </li>))}</ul>)}
     </div>

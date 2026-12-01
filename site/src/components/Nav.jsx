@@ -1,33 +1,19 @@
 'use client'
-import { useEffect, useState } from 'react'
+// The site's one bar: the mark on the left, one link on the right. Sections are reached by
+// scrolling, so there is nothing else to choose between (Hick's law).
 import Link from 'next/link'
 import Mark from './Mark'
-import { useSession } from '@/lib/useSession'
+import { useSignedInHint } from '@/lib/signedIn'
 
-export default function Nav({ home = false }) {
-  const [scrolled, setScrolled] = useState(!home)
-  const session = useSession()
-  useEffect(() => {
-    if (!home) return undefined
-    const on = () => setScrolled(window.scrollY > 24)
-    on(); window.addEventListener('scroll', on, { passive: true })
-    return () => window.removeEventListener('scroll', on)
-  }, [home])
+export default function Nav() {
+  const signedIn = useSignedInHint()
   return (
-    <header className={`nav ${scrolled ? 'scrolled' : ''}`}>
+    <header className="nav">
       <div className="nav-in">
         <Link href="/" className="brand" aria-label="Apex home"><Mark /><span>Apex</span></Link>
-        <nav className="nav-links" aria-label="Site">
-          <Link href="/#where">Where it works</Link>
-          <Link href="/#how">How it works</Link>
-          <Link href="/#privacy">Your data</Link>
-          <Link href="/#questions">Questions</Link>
-        </nav>
-        <div className="nav-end">
-          {session ? <Link className="btn sm primary" href="/dashboard/">Dashboard</Link> : <>
-            <Link className="btn sm ghost" href="/signin/">Sign in</Link>
-            <Link className="btn sm" href="/signup/">Create account</Link></>}
-        </div>
+        {signedIn
+          ? <Link className="nav-link" href="/dashboard/">Dashboard</Link>
+          : <Link className="nav-link" href="/signin/">Sign in</Link>}
       </div>
     </header>
   )

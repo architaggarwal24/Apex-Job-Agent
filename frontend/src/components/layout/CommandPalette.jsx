@@ -17,6 +17,7 @@ import { stageLabel } from '@/lib/stages'
 import { matchJobs, parseQueue, rank } from '@/lib/palette'
 import { cancelSearch, refreshPipeline, startSearch, usePipeline } from '@/lib/pipeline'
 import { toast } from '@/lib/toast'
+import { useModKey } from '@/lib/keys'
 
 const OWNER_ONLY = 'Only the owner account can do this.'
 const tabHref = key => key === 'review' ? '/applications?ready_for_review=1&view=review'
@@ -39,6 +40,7 @@ function places() {
 export default function CommandPalette({ open, onClose, owner, theme, onTheme, onSignOut }) {
   const router = useRouter()
   const pipe = usePipeline()
+  const mod = useModKey()
   const [q, setQ] = useState('')
   const [at, setAt] = useState(0)
   const [apps, setApps] = useState(null)
@@ -79,7 +81,7 @@ export default function CommandPalette({ open, onClose, owner, theme, onTheme, o
         id: 'a-queue-match', group: 'Actions', ownerOnly: true, disabled: !hits.length,
         label: hits.length ? `Queue ${hits.length} Inbox job${hits.length === 1 ? '' : 's'} matching “${qc.terms.join(' ')}” with fit ≥ ${qc.min}`
           : `No Inbox job matches “${qc.terms.join(' ')}” with fit ≥ ${qc.min}`,
-        sub: hits.slice(0, 3).map(a => a.title).join(' · '),
+        sub: hits.slice(0, 3).map(a => a.title).join(', '),
         run: async () => {
           const r = await send('/api/applications/queue', 'POST', { job_ids: hits.slice(0, 50).map(a => a.job_id) })
           return `Queued ${r.queued.length}${r.rejected?.length ? ` — ${r.rejected.length} not queued: ${r.rejected[0].message}` : ''}`
@@ -90,7 +92,7 @@ export default function CommandPalette({ open, onClose, owner, theme, onTheme, o
     if (acts.length) out.push(['Actions', acts])
     if (q.trim() && apps) {
       const jobs = rank(apps.map(a => ({ id: `j-${a.job_id}`, label: a.title, keywords: `${a.company} ${a.location || ''}`, group: 'Jobs',
-        sub: `${a.company} · ${stageLabel(a.stage)}`, href: `/applications?job=${encodeURIComponent(a.job_id)}` })), q, 6)
+        sub: `${a.company}, ${stageLabel(a.stage)}`, href: `/applications?job=${encodeURIComponent(a.job_id)}` })), q, 6)
       if (jobs.length) out.push(['Jobs', jobs])
     }
     const go = rank(places(), q, q.trim() ? 10 : 40)
@@ -158,7 +160,7 @@ export default function CommandPalette({ open, onClose, owner, theme, onTheme, o
                   })}
                 </div>))}
             </div>
-            <div className="cmdk-foot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>Enter</kbd> run</span><span><kbd>Ctrl</kbd><kbd>K</kbd> open / close</span></div>
+            <div className="cmdk-foot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>Enter</kbd> run</span><span><kbd>{mod}</kbd><kbd>K</kbd> open or close</span></div>
           </motion.div>
         </motion.div>)}
     </AnimatePresence>

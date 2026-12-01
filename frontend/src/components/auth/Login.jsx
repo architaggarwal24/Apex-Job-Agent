@@ -62,7 +62,7 @@ export default function Login({ onAuthed, signupOpen }) {
                       transition={{ duration: 0.45, ease: EASE }}>
             <div className="lp-head">
               <span className="lp-co">R</span>
-              <div><b>Backend Engineer</b><small>Review packet · 5 fields</small></div>
+              <div><b>Backend Engineer</b><small>Review packet, 5 fields</small></div>
             </div>
             <motion.div className="lp-rows" variants={rows} initial="hidden" animate="show">
               {PACKET.map(f => (

@@ -449,7 +449,7 @@ class PickerWordsTests(unittest.TestCase):
         self.assertEqual(self.o["installed"], [True, False, True, True])
 
     def test_the_default_line_says_what_is_really_used(self):
-        self.assertEqual(self.o["def"], "Desk: Dia · Laptop: Firefox — can't be driven, so Google Chrome is used")
+        self.assertEqual(self.o["def"], "Desk: Dia, Laptop: Firefox — can't be driven, so Google Chrome is used")
 
     def test_the_same_names_as_the_server(self):
         self.assertEqual(self.o["not"], ["Firefox", None, "Pale Moon"])

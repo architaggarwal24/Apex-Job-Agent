@@ -118,7 +118,7 @@ export function SourceList({ owner, sources, reload }) {
           <Toggle label={s.label} name={`source ${s.name}`} checked={flags[s.name] ?? s.enabled} onChange={x => setFlags(o => ({ ...o, [s.name]: x }))}
                   hint={[s.kind === 'ats' ? `${s.boards} board${s.boards === 1 ? '' : 's'} followed` : '',
                          s.needs_key.length ? (s.key_set ? 'key set' : 'needs a key') : '',
-                         s.min_interval ? `at most once every ${Math.round(s.min_interval / 60)} min` : ''].filter(Boolean).join(' · ') || undefined} />
+                         s.min_interval ? `at most once every ${Math.round(s.min_interval / 60)} min` : ''].filter(Boolean).join(', ') || undefined} />
           <span className="m" style={{ marginLeft: 'auto', whiteSpace: 'nowrap' }} data-last-run>{lastRun(s.last_run)}</span>
         </div>))}
     </div>)

@@ -327,6 +327,6 @@ class ScreenParityTests(unittest.TestCase):
         out = json.loads(r.stdout)
         for model in CapabilityTests.CASES:
             self.assertEqual(out["caps"][model], A.capabilities(model), model)
-        self.assertEqual(out["tested"], {"tone": "bad", "vision": True, "text": "✗ Agent test failed · misread"})
+        self.assertEqual(out["tested"], {"tone": "bad", "vision": True, "text": "✗ Agent test failed: misread"})
         self.assertEqual(out["other"]["tone"], "good", "a test result belongs to its own provider + model")
         self.assertIsNone(out["none"])

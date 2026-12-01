@@ -22,7 +22,9 @@ export default function AuthForm({ mode }) {
   }, [router])
 
   const submit = async e => {
-    e.preventDefault(); setMsg(null)
+    e.preventDefault()
+    if (busy) return
+    setMsg(null)
     if (!email || !pw) return setMsg({ err: 'Enter your email and password.' })
     if (signup && pw.length < 8) return setMsg({ err: 'Use at least 8 characters for the password.' })
     if (signup && !agree) return setMsg({ err: 'Accept the terms and privacy policy to create an account.' })
@@ -52,8 +54,8 @@ export default function AuthForm({ mode }) {
             {signup ? <div className="hint">At least 8 characters.</div>
               : <div className="hint"><Link className="link" href="/forgot/">Forgot your password?</Link></div>}</div>
           {signup && (
-            <label className="fg row" style={{ fontSize: '.875rem', color: 'var(--mut)', alignItems: 'flex-start', flexWrap: 'nowrap' }}>
-              <input type="checkbox" checked={agree} onChange={e => setAgree(e.target.checked)} style={{ marginTop: '.3rem', accentColor: 'var(--acc)' }} />
+            <label className="fg row" style={{ fontSize: '.875rem', color: 'var(--muted)', alignItems: 'flex-start', flexWrap: 'nowrap' }}>
+              <input type="checkbox" checked={agree} onChange={e => setAgree(e.target.checked)} style={{ marginTop: '.3rem', accentColor: 'var(--ink)' }} />
               <span>I agree to the <Link className="link" href="/terms/">terms</Link>, the <Link className="link" href="/eula/">licence agreement</Link> and
                 the <Link className="link" href="/privacy/">privacy policy</Link>.</span>
             </label>)}

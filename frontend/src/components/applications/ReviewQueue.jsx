@@ -80,7 +80,7 @@ export default function ReviewQueue({ rows, onChanged, onOpen, flash }) {
       </div>
       <div className="rq-main card section">
         <div className="row" style={{ marginBottom: 'var(--sp2)' }}>
-          <div style={{ minWidth: 0 }}><div className="pn-title">{current.title}</div><div className="m">{current.company} · {current.source}</div></div>
+          <div style={{ minWidth: 0 }}><div className="pn-title">{current.title}</div><div className="m">{current.company}, {current.source}</div></div>
           <span className="spacer" /><button className="btn sm" onClick={() => onOpen(current.job_id)}>Open in panel</button>
         </div>
         <ReviewPanel key={current.job_id} app={current} onChanged={onChanged} onNext={next} flash={flash} keys={!bulk} />

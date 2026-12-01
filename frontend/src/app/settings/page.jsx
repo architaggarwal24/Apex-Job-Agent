@@ -45,7 +45,7 @@ const plural = (n, w) => `${n} ${n === 1 ? w : w.replace(/y$/, 'ie')}${n === 1 ?
 // One line per fold: what is set now, in words.
 function summaries(s, status, sources, providers) {
   if (!s) return {}
-  const boards = Object.keys(BOARD).map(b => `${BOARD[b]}: ${ENGINE[s[`search_engine_${b}`]] || 'no login'}`).join(' · ')
+  const boards = Object.keys(BOARD).map(b => `${BOARD[b]}: ${ENGINE[s[`search_engine_${b}`]] || 'no login'}`).join(', ')
   const feeds = sources ? sources.filter(x => x.kind !== 'ats' && x.enabled).length : null
   const followed = sources ? sources.filter(x => x.kind === 'ats').reduce((n, x) => n + (x.boards || 0), 0) : null
   const keys = [['adzuna_api_key', 'Adzuna'], ['jsearch_api_key', 'JSearch'], ['himalayas_api_key', 'Himalayas'], ['apify_api_token', 'Apify']].filter(([k]) => set_(s[k])).map(([, l]) => l)
@@ -56,21 +56,21 @@ function summaries(s, status, sources, providers) {
       const pid = s.agent_llm_provider || s.llm_provider, q = providers?.[pid]
       const model = s.agent_llm_model || (q ? s[q.custom ? `custom_${pid.slice(7)}_model` : `${pid}_model`] : '') || '?'
       if (s.agent_enabled === 'false') return 'Off: the built-in form filler fills the forms'
-      return `${s.agent_llm_provider || s.agent_llm_model ? `Uses ${q?.label || pid} / ${model}` : `Same as above (${model})`} · stops at $${s.agent_cost_cap_usd || '0.25'} per application`
+      return `${s.agent_llm_provider || s.agent_llm_model ? `Uses ${q?.label || pid} / ${model}` : `Same as above (${model})`}, stops at $${s.agent_cost_cap_usd || '0.25'} per application`
     })(),
     scoring: s.enable_llm_scoring === 'true' ? 'On: the AI scores each new job' : 'Off: jobs get the instant keyword match only',
     boards, sources: feeds == null ? 'Public job feeds, no login' : `${plural(feeds, 'feed')} on`,
     companies: followed == null ? 'Company job boards read directly' : `${plural(followed, 'company board')} followed`,
     keys: keys.length ? `Set: ${keys.join(', ')}` : 'None set (all optional)',
     modes: s.apply_mode === 'assist' ? 'You apply yourself; the agent prepares' : 'The agent fills it, you approve',
-    pace: `${s.dry_run === 'true' ? 'Practice mode ON — nothing is sent' : 'Practice mode off'} · waits ${s.min_delay_between_applies || 0}–${s.max_delay_between_applies || 0} s`,
-    limits: `${s.quality_first === 'true' ? 'Careful mode on' : 'Careful mode off'} · at most ${Number(s.daily_apply_limit) ? s.daily_apply_limit : 'unlimited'} a day · minimum fit ${s.auto_skip_score_threshold || 0}`,
-    skip: `${black ? plural(black, 'company') : 'No companies'} blocked · ${Number(s.min_salary_lpa) ? `under ₹${s.min_salary_lpa} LPA skipped` : 'no salary floor'}`,
+    pace: `${s.dry_run === 'true' ? 'Practice mode ON — nothing is sent' : 'Practice mode off'}, waits ${s.min_delay_between_applies || 0}–${s.max_delay_between_applies || 0} s`,
+    limits: `${s.quality_first === 'true' ? 'Careful mode on' : 'Careful mode off'}, at most ${Number(s.daily_apply_limit) ? s.daily_apply_limit : 'unlimited'} a day, minimum fit ${s.auto_skip_score_threshold || 0}`,
+    skip: `${black ? plural(black, 'company') : 'No companies'} blocked, ${Number(s.min_salary_lpa) ? `under ₹${s.min_salary_lpa} LPA skipped` : 'no salary floor'}`,
     answers: 'What the agent answers when a form asks the same thing again',
     resumes: 'Versions of your resume; the best fit is picked per job',
     runner: ({ runner: 'On your own computer', auto: 'Your computer when its runner is on, else this server', server: 'On this server' }[s.executor] || 'On this server')
-      + (s.executor === 'runner' || s.executor === 'auto' ? ` · ${BROWSER_NAME[s.runner_browser] || 'default browser'}` : ''),
-    logins: 'Bring your logins to your computer with the extension · server sessions for LinkedIn, Indeed, Naukri',
+      + (s.executor === 'runner' || s.executor === 'auto' ? `, ${BROWSER_NAME[s.runner_browser] || 'default browser'}` : ''),
+    logins: 'Bring your logins to your computer with the extension, server sessions for LinkedIn, Indeed, Naukri',
     autonomy: 'Off unless you turn it on: the agent never submits by itself',
     appearance: 'Theme, density, text size, motion', account: 'Sign-in and password', cloud: 'Optional: see your search on the Apex website', notifications: 'E-mail and Telegram when the agent needs you',
   }

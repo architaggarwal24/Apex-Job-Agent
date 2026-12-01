@@ -1,6 +1,5 @@
 // frontend/src/app/layout.jsx
-import '@fontsource-variable/inter'
-import '@fontsource-variable/archivo'
+import '@fontsource-variable/geist'
 import '@fontsource-variable/geist-mono'
 import './globals.css'
 import AppShell from '@/components/layout/AppShell'

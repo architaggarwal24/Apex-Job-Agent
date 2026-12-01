@@ -20,7 +20,7 @@ export function badgeFor(info, provider, model) {
   const cap = capabilitiesFrom(info.rules, info.words, model)
   const t = info.test
   if (t && t.provider === provider && t.model === model) {
-    return { tone: t.ok ? 'good' : 'bad', vision: cap.vision, text: t.ok ? `✓ Agent test passed · ${t.detail}` : `✗ Agent test failed · ${t.detail}` }
+    return { tone: t.ok ? 'good' : 'bad', vision: cap.vision, text: t.ok ? `✓ Agent test passed: ${t.detail}` : `✗ Agent test failed: ${t.detail}` }
   }
   const tone = cap.agent === 'good' ? 'good' : cap.agent === 'ok' ? 'ok' : cap.agent === 'no' ? 'bad' : 'unknown'
   return { tone, vision: cap.vision, text: cap.words }

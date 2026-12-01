@@ -50,7 +50,7 @@ export default function StartHere({ settings, owner, go }) {
           <button className="btn sm primary" onClick={() => go('ai', 'providers')}>Open AI providers</button>
         </Step>
         <Step n={2} done={item('resume').done && item('profile').done} title="Add your resume and details"
-              now={`${item('resume').done ? 'Resume on file' : 'No resume yet'} · ${item('profile').done ? 'details complete' : `details ${(item('profile').detail || 'missing').replace(/_/g, ' ')}`}`}>
+              now={`${item('resume').done ? 'Resume on file' : 'No resume yet'}, ${item('profile').done ? 'details complete' : `details ${(item('profile').detail || 'missing').replace(/_/g, ' ')}`}`}>
           <Link className="btn sm" href="/profile">Open Profile</Link>
         </Step>
         <Step n={3} done={item('search_prefs').done} title="Say what to search for" now="Job titles and places, comma-separated. “Remote” is always searched too.">
