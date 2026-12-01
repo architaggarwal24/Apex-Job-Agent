@@ -1,0 +1,12 @@
+node_modules/
+.next/
+out/
+.env
+.env.*
+!.env.example
+.vercel/
+.supabase/
+supabase/.temp/
+.DS_Store
+Thumbs.db
+*.log

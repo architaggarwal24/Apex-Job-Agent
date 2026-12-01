@@ -1,5 +1,5 @@
 # .github/workflows/tests.yml
-# Runs the unit tests (Linux and Windows) and builds the web UI on pushes to main and on every pull request.
+# Runs the unit tests (Linux and Windows) and builds the app's UI and the website on pushes to main and on every pull request.
 name: Tests
 
 on:
@@ -74,6 +74,22 @@ jobs:
         run: python -m playwright install chromium
       - name: Unit tests (one process per core)
         run: python tests/run.py
+
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - run: npm ci
+      - run: npm run build
 
   frontend:
     runs-on: ubuntu-latest

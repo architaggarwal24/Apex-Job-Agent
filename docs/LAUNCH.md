@@ -46,11 +46,12 @@ is lost, existing installs can never update again and everyone has to reinstall.
 
 ## 4. The website
 
-The site is its own repository (the app's `.gitignore` leaves `site/` out).
+The site lives in `site/` in this repository. Vercel deploys it from there, private repository included
+(free on the Hobby plan for a personal GitHub account).
 
-- [ ] Create a repository for it (it can be private) and push the contents of `site/`.
-- [ ] Vercel > Add New > Project > import it. Framework: Next.js. Build command `npm run build`,
-      output directory `out`.
+- [ ] Vercel > Add New > Project > import `Apex-Job-Agent` (give Vercel's GitHub app access to it when asked).
+- [ ] **Root Directory: `site`**. Framework: Next.js; leave the build settings as they are.
+      `site/vercel.json` skips a redeploy when a commit does not touch `site/`.
 - [ ] Environment variables: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` (from step 2),
       `NEXT_PUBLIC_CONTACT_EMAIL` (the address on the legal pages; required, or they say
       "the contact address published on this site"), and leave `NEXT_PUBLIC_DOWNLOAD_URL`
@@ -59,6 +60,8 @@ The site is its own repository (the app's `.gitignore` leaves `site/` out).
 - [ ] Back in Supabase > Authentication > URL Configuration: **Site URL** = `https://<your domain>`,
       **Redirect URLs** = `https://<your domain>/dashboard/` and `https://<your domain>/reset/`.
 - [ ] Sign up on the live site with a real address, confirm the email, sign in, open the dashboard.
+- [ ] Vercel's Hobby plan is for non-commercial use. Once Apex earns money, move to Vercel Pro
+      (about USD 20 a month) or another host such as Cloudflare Pages (the site is plain static files).
 
 ## 5. Legal
 

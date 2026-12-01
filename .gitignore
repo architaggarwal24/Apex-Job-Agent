@@ -57,8 +57,7 @@ frontend/out/
 *.tsbuildinfo
 next-env.d.ts
 
-# ── The public website: its own repository (see site/README.md) ──
-/site/
+# ── The public website (site/) is committed; site/.gitignore keeps its .env.local and builds out ──
 
 # ── Desktop app (Tauri) build output ─────────────────────────
 desktop/src-tauri/target/
