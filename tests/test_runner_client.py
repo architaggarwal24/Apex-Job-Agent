@@ -393,6 +393,19 @@ class Base(unittest.TestCase):
         finally:
             watchdog.cancel()
 
+    def stop_when(self, runner, done, settle=0.3, timeout=30):
+        """Stop the runner once done() holds (then `settle` s more, to catch anything sent twice),
+        or after `timeout` s. Waiting on the outcome, not a fixed time, keeps slow machines green."""
+        def watch():
+            end = time.time() + timeout
+            while time.time() < end and not done():
+                time.sleep(0.02)
+            time.sleep(settle)
+            runner.stop()
+        t = threading.Thread(target=watch, daemon=True)
+        t.start()
+        return t
+
     def after(self, seconds, fn):
         """A timer that cannot outlive its test."""
         timer = threading.Timer(seconds, fn)
@@ -925,9 +938,13 @@ class ReconnectTests(Base):
     def test_the_delay_levels_off_and_starts_over_after_the_server_answers(self):
         self.server.script["claim"] = [500] * 7 + [None, 500, None]
         self.server.claim_wait = 0.01
-        runner = self.runner()
-        self.after(0.05, lambda: self.queue(make_task()))
-        self.run_until_result(runner)
+        # The task is queued only after the error that follows the good answer, so the claim
+        # that answers normally cannot pick it up early on a slow machine (a timer here was a race).
+        def sleep(seconds):
+            self.sleeps.append(seconds)
+            if len([d for d in self.sleeps if d != R.MIN_POLL_SECONDS]) == 8:
+                self.queue(make_task())
+        self.run_until_result(self.runner(sleep=sleep))
         delays = [d for d in self.sleeps if d != R.MIN_POLL_SECONDS]
         self.assertEqual(delays[:7], [2, 5, 10, 30, 60, 60, 60])
         self.assertEqual(delays[7], 2, "after one good answer the wait starts again from the shortest")
@@ -1035,7 +1052,7 @@ class ReconnectTests(Base):
         self.fake_pass.before = lambda count, page: self.server.gone.add("a" * 32)
         self.fake_pass.results = [{"success": True, "screenshots": [self.png()], "missing_fields": []}]
         runner = self.runner(heartbeat=30)
-        self.after(1.0, runner.stop)
+        self.stop_when(runner, lambda: any("no longer this runner's" in m for m in self.logs))
         runner.run()
         self.assertEqual(len(self.fake_pass.calls), 1)
         self.assertEqual(self.server.endpoint_hits("screenshot"), [])
@@ -1046,7 +1063,7 @@ class ReconnectTests(Base):
         self.server.script["result"] = [400]
         self.queue(make_task())
         runner = self.runner()
-        self.after(1.0, runner.stop)
+        self.stop_when(runner, lambda: any("refused the result" in m for m in self.logs))
         runner.run()
         self.assertEqual(len(self.server.endpoint_hits("result")), 1)
         self.assertEqual(self.sleeps.count(2), 0)

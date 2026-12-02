@@ -13,15 +13,19 @@ export const viewport = {
   width: 'device-width',
   initialScale: 1,
   viewportFit: 'cover',
-  themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#f6f7f8' },
-    { media: '(prefers-color-scheme: dark)', color: '#0c0d0f' },
-  ],
+  themeColor: '#0c0d0f',
 }
+
+// Before the first paint: the remembered look (dark unless you switched to light), and
+// html.moving when the visitor has not asked for reduced motion, so the home page can set
+// its scenes up without a flash. Without JavaScript the page stays dark and still.
+const BOOT = `(function(){var d=document.documentElement;try{if(localStorage.getItem('apex-theme')==='light')d.dataset.theme='light'}catch(e){}
+if(!matchMedia('(prefers-reduced-motion: reduce)').matches)d.classList.add('moving')})()`
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="en">
+    <html lang="en" data-theme="dark" suppressHydrationWarning>
+      <head><script dangerouslySetInnerHTML={{ __html: BOOT }} /></head>
       <body>
         <a className="skip" href="#main">Skip to content</a>
         {children}

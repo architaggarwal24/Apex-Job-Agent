@@ -7,7 +7,7 @@ It is a static Next.js export (`out/`). Accounts and synced data live in Supabas
 
 | Path | What it is |
 |---|---|
-| `/` | Landing page: the name with the app in front, then what it does, one close-up, two numbers, the spec table and the download |
+| `/` | Landing page: one scroll. The name writes itself, turns into the mark, then roles sort themselves, a form fills itself, everything stops on Approve, the app itself (recorded), the specs, and the name again with the download |
 | `/signup/`, `/signin/` | Create an account, sign in (Supabase email + password) |
 | `/forgot/`, `/reset/` | Password reset: send the link, then choose a new password |
 | `/dashboard/` | Synced applications, computers, profile summary, account (remove synced data, delete account) |
@@ -57,8 +57,12 @@ The app sends only the summary listed on the privacy page (see `core/cloud.py` i
 - Account deletion runs `delete_my_account()` (security definer), which deletes the caller's
   `auth.users` row. Every table references it with `on delete cascade`.
 
-## Pictures
+## Pictures, the recording and the motion
 
-`public/shots/` holds the product pictures as AVIF and WebP at several widths, taken from the app with
-example data (the candidate "Asha Rao" is made up). `src/components/Pic.jsx` serves them with `srcset`,
-a dark-mode version where one exists, and fixed width and height so nothing shifts while they load.
+- `public/reel/` holds the recording of the app (Apex 0.1.0 with example data; the candidate "Asha Rao"
+  is made up) as WebM and MP4 in dark and light, with a WebP poster each. It loads only when it scrolls
+  into view, and waits for a tap when motion is reduced or Save-Data is on.
+- The moving parts run on one scroll loop (`src/lib/scroll.js`). The page's resting state is the
+  finished one, in CSS, so it reads fully with JavaScript off or with reduced motion.
+- The page opens dark. The switch in the bar changes to light (and back) with one transition, and the
+  choice is remembered on that browser.

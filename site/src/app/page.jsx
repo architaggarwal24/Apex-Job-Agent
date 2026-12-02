@@ -1,17 +1,21 @@
 import Link from 'next/link'
 import Nav from '@/components/Nav'
 import Footer from '@/components/Footer'
-import Hero from '@/components/Hero'
-import Dissection from '@/components/Dissection'
-import Convert from '@/components/Convert'
-import Pic from '@/components/Pic'
+import Opening from '@/components/Opening'
+import Sort from '@/components/Sort'
+import Form from '@/components/Form'
+import Stop from '@/components/Stop'
+import Reel from '@/components/Reel'
+import Close from '@/components/Close'
 import { FACTS, SITE } from '@/lib/site'
 
-// The spec table: what you would check before installing. Measured numbers carry a note.
+// One scroll, in the order of an application: the name, the roles sorting themselves, the
+// form filling itself (the longest stretch), the stop before sending, the app itself, the
+// facts, and the name again with the download.
 const SPECS = [
   ['Runs on', FACTS.windows],
   ['Installer', <>About {FACTS.installerMb} MB<sup><a href="#fn-1" aria-label="Note 1">1</a></sup></>],
-  ['Version', SITE.version],
+  ['Version', `${SITE.version}${SITE.price ? `, ${SITE.price.toLowerCase()}` : ''}`],
   ['Your data', 'On your computer, in %APPDATA%\\com.apex.desktop. Keys and saved logins are encrypted.'],
   ['AI', 'Anthropic, OpenAI, Google Gemini, NVIDIA, OpenRouter, or a local model through Ollama. Your key stays on your computer.'],
   ['Applies on', <>{FACTS.sites} application systems and job boards<sup><a href="#fn-2" aria-label="Note 2">2</a></sup></>],
@@ -24,44 +28,20 @@ const SPECS = [
 export default function Home() {
   return (
     <>
-      <Nav />
+      <Nav over />
       <main id="main" className="home">
-        <Hero />
+        <Opening />
+        <Sort />
 
-        <section className="thesis grid12" aria-label="What Apex does">
-          <p>Apex finds roles that fit, fills each form from answers you already gave, and sends nothing until you approve it.</p>
+        <section className="reach grid12" aria-labelledby="reach-h">
+          <p className="reach-n" id="reach-h">{FACTS.sites}</p>
+          <p className="reach-say">application systems and job boards it can fill, from Greenhouse and Lever to Workday and Naukri.
+            Anywhere else, it stops before typing a thing.<sup><a href="#fn-2" aria-label="Note 2">2</a></sup></p>
         </section>
 
-        <Dissection />
-
-        <figure className="macro">
-          <Pic name="macro-light" dark="macro-dark" widths={[1280, 2160, 3360]} width={3360} height={1224} sizes="100vw"
-               imgClassName="macro-img"
-               alt="Close up: the question Why do you want to join Brightwell, with an answer Apex wrote, marked AI at 40 percent confidence and flagged for you to check." />
-          <figcaption>An answer Apex wrote itself, flagged at 40% confidence for you to check.</figcaption>
-        </figure>
-
-        <section className="split split-75 grid12" aria-labelledby="sites-h">
-          <Pic className="split-pic" name="card-light" dark="card-dark" widths={[640, 1040, 1560, 1830]} width={1830} height={1476}
-               sizes="(max-width: 860px) 92vw, 56vw"
-               alt="A role card in Apex: Full Stack Developer at Pinecrest, applies on Greenhouse, fit score 94. Example data." />
-          <div className="split-say">
-            <p className="metric" id="sites-h">{FACTS.sites}</p>
-            <p>application systems and job boards Apex recognises, from Greenhouse and Lever to Workday and Naukri.
-              Anywhere else, it stops before typing a thing.<sup><a href="#fn-2" aria-label="Note 2">2</a></sup></p>
-          </div>
-        </section>
-
-        <section className="split split-48 grid12" aria-labelledby="sync-h">
-          <div className="split-say">
-            <p className="metric" id="sync-h">{FACTS.syncedFields}</p>
-            <p>profile fields are all that ever leave your computer, and only if you sign in to sync.
-              Your salary, date of birth and form answers stay where they are.<sup><a href="#fn-3" aria-label="Note 3">3</a></sup></p>
-          </div>
-          <Pic className="split-pic" name="sync-light" dark="sync-dark" widths={[880, 1640, 2376]} width={2376} height={564}
-               sizes="(max-width: 860px) 92vw, 62vw"
-               alt="The list in Apex's settings of what is sent when you sync, and what never is." />
-        </section>
+        <Form />
+        <Stop />
+        <Reel />
 
         <section className="specs grid12" aria-labelledby="specs-h">
           <h2 id="specs-h">Specifications</h2>
@@ -84,9 +64,9 @@ export default function Home() {
           </figure>
         )}
 
-        <Convert />
+        <Close />
       </main>
-      <Footer wordmark />
+      <Footer />
     </>
   )
 }
