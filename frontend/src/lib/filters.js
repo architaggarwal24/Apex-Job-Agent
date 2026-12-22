@@ -7,6 +7,7 @@
 //   source=  title=   exact (source in any case)        search= (or q=)  substring of title/company/location
 //   min= max=         score range, inclusive (an unscored job is outside any range)
 //   view=cards|list|board|review (none: the tab's own - cards for the Inbox, list elsewhere)
+//   view=all              the whole board, every application grouped by who has the next move
 //   job=<job_id> is read by the page itself (opens its panel)
 //   next_step_within=48   the card's next step (next_step_at) falls within the next N hours (1-720)
 //   followups=due         the card has a follow-up due now (GET /api/follow-ups/due)
@@ -30,7 +31,7 @@ export function filtersFrom(params) {
     q: params.get('search') || params.get('q') || '', title: params.get('title') || '',
     source: params.get('source') || '', stages: [...stages],
     min: params.get('min') || '', max: params.get('max') || '',
-    view: ['cards', 'board', 'list', 'review'].includes(view) ? view : '',
+    view: ['all', 'cards', 'board', 'list', 'review'].includes(view) ? view : '',
     within: hoursParam(params.get('next_step_within')),
     followups: params.get('followups') === 'due' ? 'due' : '',
     form: ['1', 'true'].includes(params.get('form')) ? '1' : '',

@@ -42,9 +42,9 @@ export function AssistPack({ app, onChanged, flash }) {
   const href = safeHref(pack.url)
   return (
     <div className="pn-sec">
-      <div className="pn-h">Assist pack — apply on the site yourself, copying from top to bottom</div>
+      <div className="pn-h">Assist pack: apply on the site yourself, copying from top to bottom</div>
       <div className="row" style={{ marginBottom: '.5rem' }}>
-        {href && <a className="btn primary" href={href} target="_blank" rel="noopener noreferrer">Open the site ↗</a>}
+        {href && <a className="btn primary" href={href} target="_blank" rel="noopener noreferrer">Open the site</a>}
         <button className="btn sm" onClick={() => copy(pack.fields.filter(f => f.kind === 'text').map(f => `${f.label}: ${f.value}`).join('\n'))}>Copy all</button>
       </div>
       {pack.fields.length === 0 ? <div className="m">Nothing prepared yet.</div> : (
@@ -87,7 +87,7 @@ function Answers({ app, session, onChanged, flash }) {
         <div key={p.field_key} className="fg mf">
           <label htmlFor={`q-${p.id}`}>{p.label || p.field_key}</label>
           {p.placeholder && <div className="hint">Agent tried: “{p.placeholder}”</div>}
-          {p.needs_confirmation && <div className="hint">Pre-filled from your saved answer — confirm or edit it.</div>}
+          {p.needs_confirmation && <div className="hint">Pre-filled from your saved answer: confirm it or change it.</div>}
           {p.options?.length
             ? <select id={`q-${p.id}`} className="in" value={vals[p.field_key] || ''} onChange={e => setVals({ ...vals, [p.field_key]: e.target.value })}>
                 <option value="">Select…</option>{p.options.map(o => <option key={o}>{o}</option>)}</select>
@@ -118,8 +118,8 @@ export default function ApplyTab({ app, job, onChanged, flash, goReview }) {
       let msg
       try { msg = JSON.parse(e.data) } catch { return }
       if (msg.event === 'ping') return
-      const text = msg.event === 'log' ? msg.data : msg.event === 'state' ? `→ ${msg.data}` : msg.event === 'error' ? `❌ ${msg.data}`
-        : msg.event === 'done' ? (msg.data?.dry_run ? 'Dry run complete — nothing was submitted' : '✅ Application submitted') : `• ${msg.event.replace(/_/g, ' ')}`
+      const text = msg.event === 'log' ? msg.data : msg.event === 'state' ? `Now: ${msg.data}` : msg.event === 'error' ? `Error: ${msg.data}`
+        : msg.event === 'done' ? (msg.data?.dry_run ? 'Practice run finished, nothing was submitted' : 'Application submitted') : `${msg.event.replace(/_/g, ' ')}`
       setLive(l => [...l.slice(-200), `[${new Date().toLocaleTimeString()}] ${text}`])
       if (msg.event !== 'log') { loadSession(); onChanged() }
     }
@@ -128,7 +128,7 @@ export default function ApplyTab({ app, job, onChanged, flash, goReview }) {
   useEffect(() => { if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight }, [live, session])
 
   const call = async (fn, ok) => { setBusy(true); try { await fn(); if (ok) flash(true, ok); onChanged(); loadSession() } catch (e) { flash(false, e.message) } setBusy(false) }
-  const start = () => call(() => send(`/api/apply/start/${jobId}`, 'POST'), 'Started — the agent is opening the application')
+  const start = () => call(() => send(`/api/apply/start/${jobId}`, 'POST'), 'Started, the agent is opening the application')
   const skip = () => { if (confirm('Skip this job?')) call(() => send(`/api/apply/skip/${jobId}`, 'POST'), 'Skipped') }
   const queue = which => call(() => send(`/api/applications/${which}`, 'POST', { job_ids: [jobId] }).then(r => {
     if (r.rejected?.length) throw new Error(r.rejected[0].message || r.rejected[0].reason)
@@ -137,7 +137,7 @@ export default function ApplyTab({ app, job, onChanged, flash, goReview }) {
   const st = session?.state
   const cur = STEPS.findIndex(([k]) => k === st)
   const assistReady = app.stage === 'ready_for_review' &&
-    [...(app.events || [])].reverse().find(e => e.kind === 'transition' && e.to_stage === 'ready_for_review')?.detail?.assist
+    (app.events || []).findLast(e => e.kind === 'transition' && e.to_stage === 'ready_for_review')?.detail?.assist
   const pre = !POST_SUBMISSION.includes(app.stage)
   const reason = app.blocked_reason
   const href = safeHref(app.url)
@@ -150,13 +150,13 @@ export default function ApplyTab({ app, job, onChanged, flash, goReview }) {
       {app.stage === 'preparing' && <div className="working"><span className="sp" /> {WORKING[st] || 'The agent is working on this application…'}</div>}
 
       {app.stage === 'needs_you' && <div className="pn-sec">
-        <div className="alert">⚠ {reasonLabel(reason)}{app.error_message ? ` — ${app.error_message}` : ''}</div>
+        <div className="alert">{reasonLabel(reason)}{app.error_message ? `: ${app.error_message}` : ''}</div>
         {reason === 'question' && session !== undefined && <Answers key={(session?.missing_prompts || []).map(p => p.id).join()} app={app} session={session} onChanged={() => { onChanged(); loadSession() }} flash={flash} />}
         {(reason === 'captcha' || reason === 'login_required') && <div className="row">
-          {href && <a className="btn primary" href={href} target="_blank" rel="noopener noreferrer">Open the site ↗</a>}
+          {href && <a className="btn primary" href={href} target="_blank" rel="noopener noreferrer">Open the site</a>}
           <span className="m">{reason === 'captcha' ? 'Solve the CAPTCHA there,' : 'Sign in there,'} then retry.</span>
           <button className="btn" disabled={busy} onClick={start}>Retry</button></div>}
-        {reason === 'job_closed' && <div className="m">The posting looks closed — mark it unavailable below, or retry if it isn't.</div>}
+        {reason === 'job_closed' && <div className="m">The posting looks closed. Mark it unavailable below, or retry if it isn't.</div>}
         {!['question', 'captcha', 'login_required'].includes(reason) && <div className="row">
           <button className="btn" disabled={busy} onClick={start}>Retry</button>
           <button className="btn" onClick={() => setShowPack(true)}>Apply by hand (assist pack)</button></div>}
@@ -181,7 +181,7 @@ export default function ApplyTab({ app, job, onChanged, flash, goReview }) {
         {showPack && <AssistPack app={app} onChanged={onChanged} flash={flash} />}
       </div>}
 
-      {!pre && <div className="pn-sec"><div className="done-card">✅ Applied{app.applied_at ? ` on ${app.applied_at.slice(0, 10)}` : ''} — now at {app.stage.replace(/_/g, ' ')}.</div></div>}
+      {!pre && <div className="pn-sec"><div className="done-card">Applied{app.applied_at ? ` on ${app.applied_at.slice(0, 10)}` : ''}, now at {app.stage.replace(/_/g, ' ')}.</div></div>}
 
       {pre && app.stage !== 'skipped' && <div className="row" style={{ marginBottom: 'var(--sp2)' }}>
         <button className="btn danger sm" disabled={busy} onClick={skip}>Skip this job</button></div>}

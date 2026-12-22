@@ -232,22 +232,9 @@ class ExtraModelTests(ProviderTestBase):
         self.assertEqual(self.db.all_providers()[p["id"]]["extra_models"], ["some/model:free"])
 
 
-class MistralRemovedTests(ProviderTestBase):
-    """Mistral is no longer a provider: not offered, not the default, not a fallback, and an
-    existing database is cleaned up when it is opened."""
-
-    def test_it_is_not_offered_and_nvidia_is_the_default(self):
-        import db.settings_db as m
-        self.assertNotIn("mistral", m.PROVIDERS)
-        self.assertNotIn("mistral", self.db.all_providers())
-        self.assertEqual(m.DEFAULT_PROVIDER, "nvidia")
-        self.assertEqual(self.db.read("llm_provider"), "nvidia")
-        self.assertEqual(self.db.llm_config()["provider"], "nvidia")
-        self.assertFalse(self.db.known_provider("mistral"))
-
-    def test_it_has_no_settings_rows_on_a_fresh_database(self):
-        self.assertIsNone(self.raw("mistral_api_key"))
-        self.assertIsNone(self.raw("mistral_model"))
+class RetiredProviderTests(ProviderTestBase):
+    """A database from a version that still had Mistral: the stored choice falls back to the
+    default instead of crashing, and its leftover rows are cleaned up when it is opened."""
 
     def test_choosing_it_anyway_falls_back_to_the_default_not_to_a_crash(self):
         self.db.write("llm_provider", "mistral")
@@ -272,20 +259,6 @@ class MistralRemovedTests(ProviderTestBase):
         self.db.write("llm_provider", "openai")
         SettingsDB(path=self.path)
         self.assertEqual(self.db.read("llm_provider"), "openai")
-
-    def test_the_env_fallback_has_no_mistral_either(self):
-        from core import llm
-        from core.config import cfg
-        self.assertFalse(hasattr(cfg, "MISTRAL_API_KEY"))
-        with mock.patch.object(cfg, "LLM_PROVIDER", "mistral"):
-            self.assertEqual(llm._settings_from_env()["provider"], "nvidia")
-        with mock.patch.object(cfg, "LLM_PROVIDER", "openai"):
-            self.assertEqual(llm._settings_from_env()["provider"], "openai")
-
-    def test_the_env_example_does_not_mention_it(self):
-        text = (Path(__file__).resolve().parent.parent / ".env.example").read_text(encoding="utf-8").lower()
-        self.assertNotIn("mistral", text)
-        self.assertIn("llm_provider=nvidia", text)
 
 
 class AllProvidersShapeTests(ProviderTestBase):

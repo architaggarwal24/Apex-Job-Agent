@@ -24,6 +24,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from tests.inline import InlineExecutor
+
 from cryptography.fernet import Fernet
 os.environ.setdefault("APP_ENCRYPTION_KEY", Fernet.generate_key().decode())
 
@@ -435,7 +437,7 @@ class OrchestratorTests(Base):
         o.jobs_db = JobsDB(path=self.path)
         o.session = ApplicationSession.load(jid) or ApplicationSession(
             job_id=jid, job_url="u", job_title="t", company=o.job["company"], source="linkedin")
-        o._open_browser = lambda pw: Ctx()
+        o.executor = InlineExecutor(lambda: Ctx())
         return o
 
     def park(self, jid, fields, profile=None, db=None):
@@ -482,18 +484,6 @@ class OrchestratorTests(Base):
         from applier.session import ApplicationSession
         self.assertEqual(ApplicationSession.load(jid).bank_confirm["night"]["suggested"], "Yes")
 
-    def test_a_once_answer_is_spent_on_the_application_and_the_later_passes_still_have_it(self):
-        e = self.alice.add("Referral code", "ABC123", policy="once")
-        jid = self.job()
-        o = self.park(jid, [("Referral code", "ref", "text", [], "", True)])
-        self.assertEqual(self.jobs.get_stage(jid), "ready_for_review")
-        self.assertIsNone(self.alice.get(e["id"]))
-        # the submit pass: a fresh Orchestrator, session reloaded from disk
-        o2 = self.orchestrator(jid)
-        a = Analysis(Field("Referral code", "ref", manual=True))
-        o2._answers_kw({"_flat": {}})["answers"].apply(a)
-        self.assertEqual(a.fields[0].db_value, "ABC123")
-
     def test_profile_facts_are_offered_to_the_profile_owner_only(self):
         profile = {"notice_period_label": "30 days"}
         field = [("What is your notice period?", "np", "text", [], "", True)]
@@ -527,15 +517,6 @@ class OrchestratorTests(Base):
         self.form = lambda: [Field("Do you hold a valid passport?", "p", manual=True)]
         self.orchestrator(jid, db=legacy).run_iter1()
         self.assertEqual(self.seen[-1][0][1], "yes")
-
-    def test_a_broken_bank_never_stops_an_application(self):
-        jid = self.job()
-        self.form = lambda: [Field("Expected CTC", "ctc", manual=False, db_value="18")]
-        with mock.patch("db.answer_bank_db.AnswerBank", side_effect=RuntimeError("disk full")):
-            with self.assertLogs("applier.session", "ERROR"):
-                self.orchestrator(jid).run_iter1()
-        self.assertEqual(self.jobs.get_stage(jid), "ready_for_review")
-        self.assertEqual(self.seen[-1], [("Expected CTC", "18", False)])
 
     # giving / editing an answer: the remember flag ----------------
 

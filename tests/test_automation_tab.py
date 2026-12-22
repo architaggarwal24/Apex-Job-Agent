@@ -32,7 +32,6 @@ os.environ.setdefault("APP_ENCRYPTION_KEY", Fernet.generate_key().decode())
 
 from applier import autonomy
 from db.autonomy_db import AutonomyStore
-from db.runner_db import SEEN_WINDOW_SECONDS, RunnerTokenStore
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -128,23 +127,6 @@ class PreviewTests(unittest.TestCase):
         self.assertEqual((self.store.list_rules(), self.store.ledger()), before)
 
 
-class RunnerOnlineTests(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.store = RunnerTokenStore(1, Path(self.tmp.name) / "jobs.db")
-
-    def test_online_means_seen_in_the_last_minute(self):
-        t = self.store.create("laptop", now=1000.0)
-        self.assertNotIn("token", self.store.list(now=1000.0)[0])
-        self.assertFalse(self.store.list(now=1000.0)[0]["online"])              # never seen
-        self.store.touch(t["id"], now=2000.0)
-        self.assertTrue(self.store.list(now=2000.0 + SEEN_WINDOW_SECONDS - 1)[0]["online"])
-        self.assertFalse(self.store.list(now=2000.0 + SEEN_WINDOW_SECONDS + 1)[0]["online"])
-        self.store.revoke(t["id"], now=2001.0)
-        self.assertFalse(self.store.list(now=2001.0)[0]["online"])              # revoked is never online
-
-
 try:
     from fastapi.testclient import TestClient
     HAVE_FASTAPI = True
@@ -207,12 +189,13 @@ class PreviewHttpTests(unittest.TestCase):
         self.assertEqual(self.alice.get("/api/automation/rules/999/preview").status_code, 404)
         self.assertEqual(TestClient(self.app).get(f"/api/automation/rules/{rid}/preview").status_code, 401)
 
-    def test_runner_token_list_carries_online_never_the_token(self):
-        created = self.alice.post("/api/settings/runner-tokens", json={"label": "laptop"}).json()
-        listed = self.alice.get("/api/settings/runner-tokens")
-        self.assertNotIn(created["token"], listed.text)
-        self.assertIs(listed.json()["tokens"][0]["online"], False)
-        self.assertEqual(self.bob.get("/api/settings/runner-tokens").status_code, 403)
+    def test_the_browser_status_is_the_owners(self):
+        r = self.alice.get("/api/settings/browser")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(set(r.json()), {"running", "browsers", "logins", "checked_at"})
+        self.assertFalse(r.json()["running"], "no runner in a test")
+        self.assertEqual(self.bob.get("/api/settings/browser").status_code, 403)
+        self.assertEqual(self.alice.post("/api/settings/browser/logins-code").status_code, 503, "no logins helper in a test")
 
 
 SRC = ROOT / "frontend" / "src"
@@ -266,20 +249,13 @@ class WiringTests(unittest.TestCase):
         self.assertEqual(sorted(folds), sorted(re.findall(r"case '([a-z]+)':", page)))
         self.assertIn("resolveSettings(params.get('s'), params.get('open'))", page)   # page and fold are in the URL
 
-    def test_every_settings_part_is_on_the_settings_page(self):
-        page = (SRC / "app" / "settings" / "page.jsx").read_text(encoding="utf-8")
-        for part in ("<QualityCaps", "<ApplyModes", "<Executor", "<PaceAndPractice", "<AiScoring", "<AutonomySection", "<Ledger",
-                     "<AnswerBankSection", "<ResumesSection", "<RunnerTokensSection", "<NotificationsSection", "<Blacklist", "<Boards",
-                     "<SourceList", "<Companies", "<Keys", "<Apify", "<SessionsTab", "<ProvidersTab", "<Appearance", "<Account", "<StartHere"):
-            self.assertIn(part, page, part)
 
     def test_every_setting_is_edited_in_one_place(self):
         auto = (SRC / "components" / "settings" / "AutomationTab.jsx").read_text(encoding="utf-8")
         for key in ("daily_apply_limit", "auto_skip_score_threshold", "company_blacklist", "min_salary_lpa", "dry_run",
-                    "enable_llm_scoring", "min_delay_between_applies", "max_delay_between_applies", "apply_mode", "executor",
+                    "enable_llm_scoring", "min_delay_between_applies", "max_delay_between_applies", "apply_mode",
                     "runner_browser", "runner_browser_path"):
             self.assertEqual(len(re.findall(rf"useSettingsForm\(settings, \[[^\]]*'{key}'", auto)), 1, key)
-        self.assertFalse((SRC / "components" / "settings" / "AgentTab.jsx").exists(), "the old Agent Behavior tab is gone")
 
     def test_owner_only_parts_are_read_only_for_others(self):
         parts = (ROOT / "frontend" / "src" / "components" / "settings" / "AutomationParts.jsx").read_text(encoding="utf-8")

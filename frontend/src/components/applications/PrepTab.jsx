@@ -60,7 +60,7 @@ function Offers({ comparison, reload, flash, jobId }) {
         <thead><tr><th>Company</th>{COMPONENTS.map(([k, l]) => <th key={k}>{l}</th>)}<th>Recurring</th><th>First year</th><th>vs best</th><th /></tr></thead>
         <tbody>{rows.map(r => <tr key={r.offer_id} style={{ cursor: 'default' }}>
           <td>{r.company} <span className="m">{r.currency}</span></td>{COMPONENTS.map(([k]) => <td key={k}>{r[k]}</td>)}
-          <td>{r.recurring}</td><td><b>{r.first_year_total}</b></td><td>{r.first_year_vs_best ?? '—'}</td>
+          <td>{r.recurring}</td><td><b>{r.first_year_total}</b></td><td>{r.first_year_vs_best ?? '–'}</td>
           <td><button className="link-btn danger" onClick={() => del(r.offer_id)}>Delete</button></td></tr>)}</tbody>
       </table>{comparison.note && <div className="hint">{comparison.note}</div>}</div>}
       <div className="grid2" style={{ marginTop: '.5rem' }}>

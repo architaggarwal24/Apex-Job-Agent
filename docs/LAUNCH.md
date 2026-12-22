@@ -8,7 +8,7 @@ Tick them off as you go. Names in `CAPS` are GitHub repository variables or secr
 ## 1. A public repository for releases
 
 The app repository goes private, and nobody outside it can download from a private
-repository's releases. So installers, update files and ApexRunner.exe go to a small public one.
+repository's releases. So installers and update files go to a small public one.
 
 - [ ] Create a **public** repository, for example `apex-releases`, and tick "Add a README"
       (the workflow tags its `main` branch, so it needs one commit).
@@ -87,12 +87,10 @@ app and the policy agree). Have a lawyer in India read them before launch. Point
       `VERSION` in `core/config.py` (a test checks the app's four copies agree).
 - [ ] Actions > Desktop release: wait for it to finish (about 15-20 minutes). Check the warnings:
       none about `APEX_CLOUD_URL` or the update key.
-- [ ] In `apex-releases` > Releases: the draft has `Apex_0.1.0_x64-setup.exe`, the `.msi`,
-      `ApexRunner.exe` and `latest.json`. Write a few lines of notes and **Publish**.
+- [ ] In `apex-releases` > Releases: the draft has `Apex_0.1.0_x64-setup.exe`, the `.msi`
+      and `latest.json`. Write a few lines of notes and **Publish**.
 - [ ] Vercel: set `NEXT_PUBLIC_DOWNLOAD_URL` = `https://github.com/architaggarwal24/apex-releases/releases/latest`
       and redeploy. The button now says "Download for Windows".
-- [ ] In the app, Settings > Applying > Where it runs: the ApexRunner download link is
-      `https://github.com/architaggarwal24/apex-releases/releases/latest/download/ApexRunner.exe`.
 
 ## 7. Try it as a stranger would
 

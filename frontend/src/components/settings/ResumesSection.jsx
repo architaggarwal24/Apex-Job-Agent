@@ -41,7 +41,7 @@ export default function ResumesSection() {
           <tbody>{rows.map(r => (
             <tr key={r.id} data-resume={r.id} style={{ cursor: 'default' }}>
               <td><b>{r.label}</b> {r.is_default && <span className="badge b-done">default</span>}</td>
-              <td className="m">{r.tags.join(', ') || '—'}</td>
+              <td className="m">{r.tags.join(', ') || 'none'}</td>
               <td className="m">{r.filename}, {kb(r.size)}</td>
               <td><div className="row" style={{ justifyContent: 'flex-end' }}>
                 {!r.is_default && <button className="btn sm" onClick={() => act(() => send(`/api/resumes/${r.id}/default`, 'PUT'), `"${r.label}" is the default`)}>Make default</button>}

@@ -26,6 +26,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from tests.inline import InlineExecutor
+
 from cryptography.fernet import Fernet
 os.environ.setdefault("APP_ENCRYPTION_KEY", Fernet.generate_key().decode())
 
@@ -1023,7 +1025,7 @@ class RealOrchestratorTests(Base):
         o.profile_db, o.jobs_db = FakeProfile(), JobsDB(path=self.path)
         o.session = ApplicationSession(job_id=job["job_id"], job_url="u", job_title="t",
                                        company="c", source="linkedin")
-        o._open_browser = lambda pw: FakeCtx()
+        o.executor = InlineExecutor(lambda: FakeCtx())
         return o
 
     def run_with(self, result, worker):

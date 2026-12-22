@@ -1,0 +1,49 @@
+<!doctype html>
+<!-- A hand-made career-site form with the traps real forms have (applier/formgym.py):
+     a notice-period dropdown in months, experience as ranges, a long "Yes, ..." radio, a salary
+     asked in rupees, a phone field that reformats what is typed, a resume parser that types
+     over the name once another answer changes, an optional demographic question, a declaration. -->
+<html lang="en"><head><meta charset="utf-8"><title>Apply: Backend Engineer at Acme</title>
+<style>body{font:15px system-ui;margin:24px;max-width:640px} label{display:block;margin-top:14px} input,select,textarea{display:block;width:100%;padding:6px;font:inherit}</style></head>
+<body>
+<h1>Backend Engineer</h1>
+<form id="apply" action="#" onsubmit="return false">
+  <label for="full_name">Full name *</label><input id="full_name" name="full_name" required>
+  <label for="email">Email *</label><input id="email" name="email" type="email" required>
+  <label for="phone">Mobile number *</label><input id="phone" name="phone" type="tel" required>
+  <label for="resume">Resume / CV *</label><input id="resume" name="resume" type="file" required>
+  <label for="notice">Notice period *</label>
+  <select id="notice" name="notice" required>
+    <option value="">Select…</option><option>Immediate</option><option>15 days</option><option>1 Month</option>
+    <option>2 Months</option><option>3 Months</option><option>More than 3 months</option>
+  </select>
+  <label for="exp">Total experience *</label>
+  <select id="exp" name="exp" required>
+    <option value="">Select…</option><option>0-2 years</option><option>3-5 years</option><option>5-8 years</option><option>8+ years</option>
+  </select>
+  <fieldset><legend>Are you authorised to work in India? *</legend>
+    <label><input type="radio" name="auth" value="y" id="auth_y" required> Yes, I am authorised to work in India</label>
+    <label><input type="radio" name="auth" value="n" id="auth_n"> No</label>
+  </fieldset>
+  <label for="salary">Expected salary per annum (INR) *</label><input id="salary" name="salary" required>
+  <label for="gender">Gender</label>
+  <select id="gender" name="gender"><option value="">Select…</option><option>Male</option><option>Female</option><option>Prefer not to say</option></select>
+  <label for="why">Why do you want to join Acme? *</label><textarea id="why" name="why" required></textarea>
+  <label><input type="checkbox" id="declare" name="declare" required> I confirm the information above is true and complete *</label>
+  <button type="submit">Submit application</button>
+</form>
+<script>
+  // the phone field reformats what is typed: +91 98765 43210
+  const phone = document.getElementById('phone');
+  phone.addEventListener('input', () => {
+    const d = phone.value.replace(/\D/g, '').slice(-10);
+    if (d.length === 10) phone.value = '+91 ' + d.slice(0, 5) + ' ' + d.slice(5);
+  });
+  // a slow resume parser: once the resume is in and another answer changes, it types over the name
+  let parsed = false;
+  document.getElementById('resume').addEventListener('change', () => { parsed = true; });
+  document.getElementById('exp').addEventListener('change', () => {
+    if (parsed) { document.getElementById('full_name').value = 'JOHN DOE'; parsed = false; }
+  });
+</script>
+</body></html>

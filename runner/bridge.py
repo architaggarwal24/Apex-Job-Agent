@@ -5,7 +5,7 @@ runner/bridge.py — "Bring my logins": the runner's side of the browser extensi
 browser; the agent works in an Apex profile of its own (Chrome 136+ will not let any
 program drive your everyday profile). The extension copies the JOB SITES' login cookies -
 and nothing else - from your browser to the runner on this same computer, which puts
-them into the Apex profile. They never go to the server.
+them into the Apex profile. They never leave this computer.
 
     LoginBridge(port).start()         a tiny HTTP server on 127.0.0.1 only
       GET  /apex/ping                 {"ok", "paired"} - is a runner here?

@@ -150,15 +150,21 @@ def _match_in(qn: str, answers: dict[str, str]) -> tuple[str, float] | None:
     return (best[0], round(best[1], 2)) if best else None
 
 
-def fit_to_options(answer: str, options) -> str | None:
+def fit_to_options(answer: str, options, label: str = "") -> str | None:
     """An answer for a select/radio must BE one of its options: the option's
-    own spelling if it matches (ignoring case/space), else a close match, else
-    None - an answer the control can't express is better left to the LLM."""
+    own spelling if it matches (ignoring case/space), else the option that
+    MEANS it (applier/convert.py: "Yes" -> "Yes, I am authorised...", 30 days
+    -> "1 Month", 4 years -> "3-5 years"), else a close spelling, else None -
+    an answer the control can't express is better left to the LLM or to you."""
+    from applier.convert import match_option
     ans = (answer or "").strip()
     opts = [str(o).strip() for o in options if str(o).strip()]
     for o in opts:
         if o.casefold() == ans.casefold():
             return o
+    meant = match_option(ans, opts, label)
+    if meant is not None:
+        return meant
     an = normalize_question(ans)
     if an:
         close = [(similarity(an, normalize_question(o)), o) for o in opts
@@ -229,9 +235,14 @@ class AnswerContext:
             return None                                   # the LLM already mapped it from the profile
         answer = m["answer"]
         if (f.field_type or "").lower() in ("select", "radio") and f.options:
-            answer = fit_to_options(answer, f.options)
+            answer = fit_to_options(answer, f.options, f.label)
             if answer is None:
                 return None
+        elif m["source"] == "profile" and str(m.get("entry_id") or "").startswith("profile:"):
+            from applier.convert import convert_for_label
+            converted = convert_for_label(answer, str(m["entry_id"]).split(":", 1)[1], f.label)
+            if converted is not None:
+                answer = converted
         qn = normalize_question(f.label)
         hit = {"label": f.label, "field_key": f.field_key, "action": "filled",
                "source": "application" if m["kind"] == "application" else m["source"],

@@ -1,7 +1,8 @@
 # core/agent_llm.py
 """
-core/agent_llm.py — the AI model the BROWSER AGENT thinks with, reached through the
-server so the runner's computer never holds an API key.
+core/agent_llm.py — the AI model the BROWSER AGENT thinks with. Its calls go
+through the RunnerHub (applier/runner_hub.py llm), which keeps each task within its
+budget and hands them here; browser-use itself never sees the saved key.
 
     agent_config(db)        the provider + model the agent uses: Settings → AI model →
                             Browser agent (agent_llm_provider / agent_llm_model), else the
@@ -18,10 +19,10 @@ server so the runner's computer never holds an API key.
                             answer in a fixed JSON shape - can it read the page and answer
                             in the agent's format?
 
-WHY OPENAI-SHAPED. browser-use (the agent, on the runner) speaks the OpenAI chat
+WHY OPENAI-SHAPED. browser-use (the agent, in the app's browser worker) speaks the OpenAI chat
 completions format through any base_url. Every provider here has an endpoint in that
 format - OpenAI-compatible ones natively, Anthropic and Gemini through their official
-compatibility endpoints - so the server only checks, swaps in the key and the model,
+compatibility endpoints - so this file only checks, swaps in the key and the model,
 and passes it on. Models that do not take OpenAI's strict json_schema response_format
 get the schema in the system prompt instead, and their answer is cut to the JSON.
 
@@ -56,11 +57,11 @@ RULES = [
 ]
 
 AGENT_WORDS = {
-    "good":    "Sees pages · good for the browser agent",
-    "ok":      "Sees pages · can drive the browser agent, may miss things on long forms",
-    "no_text": "Text only · it cannot see pages, so it cannot drive the browser agent",
+    "good":    "Sees pages: good for the browser agent",
+    "ok":      "Sees pages: can drive the browser agent, may miss things on long forms",
+    "no_text": "Text only: it cannot see pages, so it cannot drive the browser agent",
     "no_weak": "Sees pages, but too small to fill forms reliably",
-    "unknown": "Not on the known list · press Test agent to check",
+    "unknown": "Not on the known list: press Test agent to check",
 }
 
 
@@ -142,7 +143,7 @@ _PASS = ("temperature", "top_p", "seed", "frequency_penalty", "reasoning_effort"
 
 
 class BadRequest(ValueError):
-    """The runner's request is not one the server forwards."""
+    """The agent's request is not one that is forwarded."""
 
 
 def clean_request(body) -> dict:
@@ -281,6 +282,9 @@ def forward(cfg: dict, req: dict, *, client_factory=None) -> dict:
         usage["prompt_tokens"] = estimate_prompt_tokens(req)
         usage["completion_tokens"] = usage["completion_tokens"] or len(content) // 4
     usage["total_tokens"] = usage["prompt_tokens"] + usage["completion_tokens"]
+    from core import usage as meter
+    meter.record(cfg.get("provider", "?"), cfg.get("model", "?"), usage["prompt_tokens"], usage["completion_tokens"],
+                 "Browser agent")
     return {"id": f"apex-{int(time.time() * 1000)}", "object": "chat.completion", "created": int(time.time()),
             "model": cfg["model"],
             "choices": [{"index": 0, "message": {"role": "assistant", "content": content},

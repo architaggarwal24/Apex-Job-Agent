@@ -13,7 +13,7 @@
 'use client'
 import { useState } from 'react'
 import { motion } from 'motion/react'
-import { X } from 'lucide-react'
+import { X } from '@/components/icons'
 import { AGES, KINDS, LEVELS, WORK, listOf } from '@/lib/filters'
 
 const LABEL = { remote: 'Remote', hybrid: 'Hybrid', onsite: 'On-site', ai: 'AI-scored', quick: 'Quick match', none: 'Not scored',
@@ -38,15 +38,15 @@ export default function FilterPanel({ f, set, sources, ats, count, total, onClos
   const [name, setName] = useState('')
   const num = (k, v, max) => set(k, v === '' ? '' : String(Math.max(0, Math.min(max, Number(v) || 0))))
   return (
-    <motion.aside className="fpanel" role="dialog" aria-label="Filters" initial={{ x: 40, opacity: 0 }} animate={{ x: 0, opacity: 1 }}
+    <motion.aside className="glass fpanel" role="dialog" aria-label="Filters" initial={{ x: 40, opacity: 0 }} animate={{ x: 0, opacity: 1 }}
       exit={{ x: 40, opacity: 0, transition: { duration: 0.12 } }} transition={{ type: 'spring', stiffness: 420, damping: 38 }}>
-      <header className="fp-head"><h2>Filters</h2><button className="btn sm ghost" onClick={onClose} aria-label="Close the filters"><X className="lucide" /></button></header>
+      <header className="fp-head"><h2>Filters</h2><button className="btn sm ghost" onClick={onClose} aria-label="Close the filters"><X className="ic" /></button></header>
       <div className="fp-body">
         <Section title="Saved views">
           {views.length ? <div className="fp-views">{views.map(v => (
             <span key={v.id} className="fp-view" data-view={v.name}>
               <button className="link-btn" onClick={() => onApplyView(v)}>{v.name}</button>
-              <button className="fp-x" onClick={() => onDeleteView(v)} aria-label={`Delete the view ${v.name}`}><X className="lucide" /></button>
+              <button className="fp-x" onClick={() => onDeleteView(v)} aria-label={`Delete the view ${v.name}`}><X className="ic" /></button>
             </span>))}</div> : <p className="m">None yet. Set some filters, name them below.</p>}
           <form className="fp-save" onSubmit={e => { e.preventDefault(); if (name.trim()) { onSaveView(name.trim()); setName('') } }}>
             <input className="in" value={name} onChange={e => setName(e.target.value)} placeholder="Name these filters, e.g. Remote AI ≥ 70" aria-label="View name" maxLength={60} />

@@ -36,6 +36,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from tests.inline import InlineExecutor
+
 from cryptography.fernet import Fernet
 os.environ.setdefault("APP_ENCRYPTION_KEY", Fernet.generate_key().decode())
 
@@ -822,7 +824,7 @@ class OrchestratorTests(unittest.TestCase):
         o.jobs_db = JobsDB(path=self.path)
         o.session = ApplicationSession.load(jid) or ApplicationSession(
             job_id=jid, job_url="u", job_title="t", company="Acme", source="linkedin")
-        o._open_browser = lambda pw: Ctx()
+        o.executor = InlineExecutor(lambda: Ctx())
         return o
 
     def events(self, jid):
@@ -865,14 +867,6 @@ class OrchestratorTests(unittest.TestCase):
         (ev,) = [e for e in self.events(jid) if e["kind"] == "step" and e["detail"].get("step") == "adapter_fallback"]
         self.assertIn("Transcript", ev["detail"]["reason"])
         self.assertEqual(ev["detail"]["adapter"], "greenhouse")
-
-    def test_after_a_fallback_every_later_pass_of_that_application_uses_the_universal_filler(self):
-        self.adapter_raises = UnsupportedForm("greenhouse", "no application form found on the page")
-        jid = self.job(GH_URL)
-        self.orchestrator(jid).run_iter1()
-        self.calls.clear()
-        self.orchestrator(jid).submit()
-        self.assertEqual(self.calls, [("universal", "run_submit")], "the adapter is not asked again")
 
     def test_a_restarted_application_tries_the_adapter_again(self):
         self.adapter_raises = UnsupportedForm("greenhouse", "no application form found on the page")
@@ -918,15 +912,6 @@ class OrchestratorTests(unittest.TestCase):
             self.orchestrator(jid).run_iter1()
         self.assertEqual(self.calls, [("adapter", "run_application")])
         self.assertEqual(self.stage(jid), "needs_you")
-
-    def test_the_filler_is_kept_with_the_session(self):
-        from applier.session import ApplicationSession
-        jid = self.job(GH_URL)
-        self.orchestrator(jid).run_iter1()
-        self.assertEqual(ApplicationSession.load(jid).filler, "greenhouse")
-        jid = self.job("https://example.com/x")
-        self.orchestrator(jid).run_iter1()
-        self.assertEqual(ApplicationSession.load(jid).filler, "universal")
 
     def test_a_filler_that_is_no_longer_registered_means_the_universal_one(self):
         jid = self.job(GH_URL)

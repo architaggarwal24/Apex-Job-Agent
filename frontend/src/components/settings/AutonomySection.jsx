@@ -10,7 +10,7 @@ import { api, send } from '@/lib/api'
 import { Msg, Section, Toggle } from './AutomationParts'
 
 const NEW_RULE = { site_type: '*', min_score: 70, max_per_day: 5, min_attempts: 20, min_success_rate: 0.9, require_all_answers_known: true }
-const pct = r => (r === null || r === undefined ? '—' : `${Math.round(r * 100)}%`)
+const pct = r => (r === null || r === undefined ? '–' : `${Math.round(r * 100)}%`)
 
 // The editable fields of a rule, as numbers/booleans the API accepts.
 function clean(r) {
@@ -50,14 +50,14 @@ function Preview({ rule, version }) {
     <div className="rule-preview">
       <div className="row m" data-rule-stats>
         {s ? <>Ledger for {rule.site_type}: {s.reviewed} reviewed, success {pct(s.success_rate)} over the last {s.window}, {s.auto_approved} auto-approved, {s.failures_total} failures</>
-           : <>Applies to every site type — each job is judged on its own site type's ledger (table below).</>}
+           : <>Applies to every site type. Each job is judged on its own site type's ledger (table below).</>}
         <span>, {p.auto_approved_today} auto-approved today</span>
       </div>
       <div className="pn-h">Queued now: {p.would_submit} of {p.jobs.length} would auto-submit{p.dry_run ? ' (dry run: nothing is really sent)' : ''}</div>
       {p.jobs.length === 0 ? <div className="m">Nothing is queued.</div> : (
         <ul className="rule-jobs">{p.jobs.map(j => (
           <li key={j.job_id} className={j.would_submit ? 'yes' : 'no'} data-preview-job={j.job_id}>
-            <b>{j.would_submit ? '✓' : '✕'}</b> {j.title}, {j.company} <span className="m">({j.site_type}, score {j.ai_score ?? '—'})</span>
+            <b>{j.would_submit ? 'Would send' : 'Would ask you'}</b> {j.title}, {j.company} <span className="m">({j.site_type}, score {j.ai_score ?? 'none'})</span>
             {j.would_submit ? (j.condition && <div className="m">{j.condition}</div>) : <div className="m">{j.reasons.join('; ')}</div>}
           </li>))}</ul>)}
     </div>
@@ -75,7 +75,7 @@ function Rule({ rule, siteTypes, reload, version }) {
       <div className="row">
         <b>Rule #{rule.id}</b>
         <span className={`badge ${rule.enabled ? 'b-done' : 'b-wait'}`}>{rule.enabled ? 'enabled' : 'disabled'}</span>
-        {!rule.enabled && rule.disabled_reason && <span className="m">— {rule.disabled_reason}</span>}
+        {!rule.enabled && rule.disabled_reason && <span className="m">{rule.disabled_reason}</span>}
         <span className="spacer" />
         <button className="btn sm" onClick={() => act(() => send(`/api/automation/rules/${rule.id}`, 'PUT', { enabled: !rule.enabled }), rule.enabled ? 'Disabled' : 'Enabled')}>
           {rule.enabled ? 'Disable' : 'Enable'}</button>
@@ -108,9 +108,9 @@ export default function AutonomySection({ owner, siteTypes, onChanged }) {
   }
   return (
     <Section id="autonomy" title="Autonomy" owner={owner}
-             hint="Let the agent approve and submit an application itself — only where a rule allows it and the ledger shows it has earned it. Off until you turn it on.">
+             hint="Let the agent approve and submit an application itself, only where a rule allows it and the ledger shows it has earned it. Off until you turn it on.">
       {!data ? <div className="m">Loading…</div> : <>
-        <Toggle label="Autonomy (kill switch)" name="autonomy kill switch" hint={data.autonomy_enabled ? 'ON - rules may auto-submit' : 'OFF - everything waits for you'}
+        <Toggle label="Let rules submit for me" name="autonomy kill switch" hint={data.autonomy_enabled ? 'on: a rule may approve and submit' : 'off: everything waits for you'}
                 checked={data.autonomy_enabled} onChange={kill} />
         <Msg m={m} />
         {data.rules.length === 0 && <div className="m" style={{ margin: '.5rem 0' }}>No rules: everything is reviewed by you.</div>}

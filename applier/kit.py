@@ -16,6 +16,14 @@ review (db/kits_db.py stores it, one new version per change).
   2. A 3-SENTENCE TAILORED SUMMARY and 3. a COVER LETTER, written by the
      ghostwriter (intelligence/ghostwriter.py) from the job, the profile and the
      chosen resume's text.
+  4. A RESUME MADE FOR THIS JOB (tailor_resume): when you have a structured
+     resume (the Resume page) and "Tailor my resume for each application" is on,
+     a copy rewritten for the job description and fact-checked by code
+     (intelligence/resume_tailor.py), printed to PDF in your chosen design and
+     stored encrypted (db/resume_docs_db.py). It is what the fillers upload -
+     unless you chose a resume file for this application (an override), or
+     turned the tailored copy off for it. If tailoring fails, the resume file is
+     uploaded as before.
 
 A kit failure NEVER blocks the application: prepare_kit() and the helpers the
 Orchestrator calls never raise; an LLM that is down gives a kit with status
@@ -39,7 +47,8 @@ from core import llm as LLM
 from db.answer_bank_db import PROFILE_OWNER_ID
 from db.jobs_db import JobsDB
 from db.kits_db import KitStore
-from db.resumes_db import ResumeStore
+from db.resume_docs_db import ResumeDocs
+from db.resumes_db import PdfSource, ResumeStore
 
 logger = logging.getLogger(__name__)
 
@@ -141,6 +150,8 @@ def prepare_kit(job: dict, *, path=None, profile: dict | None = None, root=None,
         kits, store = KitStore(uid, path), ResumeStore(uid, path, root)
         current = kits.current(job_id)
         if reuse and current and current["status"] == "ready":
+            if current["selection"] != "override" and ResumeDocs(uid, path).tailored(job_id) is None:
+                tailor_resume(job, path=path, profile=profile, created_by=created_by)
             return current
 
         kept = None
@@ -179,10 +190,94 @@ def prepare_kit(job: dict, *, path=None, profile: dict | None = None, root=None,
                                reason=reason, summary=summary, cover_letter=letter, status=status,
                                error="; ".join(problems), created_by=created_by)
         _record(scoped, job_id, kit)
+        if selection != "override":
+            tailor_resume(job, path=path, profile=profile, created_by=created_by, force=reselect)
         return kit
     except Exception:
         logger.exception("[Kit] could not prepare a kit")
         return None
+
+
+# ── 4. the resume made for this job ───────────────────────────────
+
+def tailoring_on() -> bool:
+    try:
+        from db.settings_db import SettingsDB
+        return SettingsDB.get().read("tailor_resume", "true").strip().lower() == "true"
+    except Exception:
+        return False
+
+
+def page_size() -> str:
+    try:
+        from db.settings_db import SettingsDB
+        return SettingsDB.get().read("resume_page_size", "A4")
+    except Exception:
+        return "A4"
+
+
+def tailor_resume(job: dict, *, path=None, profile: dict | None = None, created_by: str = "agent",
+                  force: bool = False) -> dict | None:
+    """Make, check, print and store the copy of the user's structured resume for this job, and
+    return the stored row. None when there is nothing to do: no structured resume, tailoring
+    off, or too little job description to tailor to. A copy the person turned off for this job
+    is kept as it is unless `force`. Never raises: a failure is stored as status "failed" and
+    the application uploads the resume file instead."""
+    from intelligence import resume_export, resume_tailor
+    from intelligence.resume_schema import is_empty
+    try:
+        uid, job_id = owner_of(job), job["job_id"]
+        docs = ResumeDocs(uid, path)
+        base = docs.base()
+        if base is None or is_empty(base["data"]) or not tailoring_on():
+            return None
+        current = docs.tailored(job_id)
+        if current is not None and current["status"] == "off" and not force:
+            return current
+        if len((job.get("description") or "").strip()) < MIN_DESCRIPTION_CHARS:
+            return None
+        jobs = JobsDB(path=path, user_id=uid)
+        try:
+            data, report = resume_tailor.make_for_job(job, base["data"], profile=profile)
+        except Exception as e:
+            logger.warning(f"[Kit] the resume could not be tailored ({type(e).__name__})")
+            row = docs.save_tailored(job_id, base["data"], template=base["template"], pdf=None, status="failed",
+                                     report={"error": "the AI could not tailor it"}, created_by=created_by)
+            _record_tailoring(jobs, job_id, row)
+            return row
+        try:
+            pdf = resume_export.to_pdf(data, base["template"], page_size())
+        except resume_export.ExportError as e:
+            row = docs.save_tailored(job_id, data, template=base["template"], pdf=None, status="failed",
+                                     report={**report, "error": str(e)}, created_by=created_by)
+            _record_tailoring(jobs, job_id, row)
+            return row
+        row = docs.save_tailored(job_id, data, template=base["template"], report=report, pdf=pdf,
+                                 created_by=created_by, label=f"from your resume v{base['version']}")
+        _record_tailoring(jobs, job_id, row)
+        return row
+    except Exception:
+        logger.exception("[Kit] could not tailor the resume")
+        return None
+
+
+def _record_tailoring(jobs: JobsDB, job_id: str, row: dict) -> None:
+    """Put the tailored resume on the job's timeline (the counts, never the text)."""
+    try:
+        r = row.get("report") or {}
+        if row["status"] == "ready":
+            taken = r.get("reverted", 0) + r.get("removed", 0)
+            msg = (f"Resume tailored for this job: {r.get('reworded', 0)} line(s) reworded"
+                   + (f", {taken} claim(s) your resume does not make taken back by the fact check" if taken else "")
+                   + (f", {r.get('restored', 0)} job(s) put back" if r.get("restored") else ""))
+            jobs.record_step(job_id, "resume_tailored", msg,
+                             {"version": row["version"], "reworded": r.get("reworded", 0), "taken_back": taken})
+        else:
+            jobs.record_step(job_id, "resume_tailor_failed",
+                             f"The resume could not be tailored ({r.get('error') or 'unknown'}) - your resume file is used",
+                             {"version": row["version"]})
+    except Exception:
+        logger.debug("[Kit] could not record the tailored resume on the timeline", exc_info=True)
 
 
 def _record(jobs: JobsDB, job_id: str, kit: dict) -> None:
@@ -217,14 +312,38 @@ def override_resume(job_id: str, uid: int, variant_id: int, path=None, root=None
     return kit
 
 
+def tailored_source(job: dict, path=None) -> PdfSource | None:
+    """The PDF tailored for this job, when tailoring is on and it is ready; else None."""
+    if not tailoring_on():
+        return None
+    try:
+        docs = ResumeDocs(owner_of(job), path)
+        pdf = docs.tailored_pdf(job["job_id"])
+        if pdf is None:
+            return None
+        from intelligence.resume_schema import file_stem
+        row = docs.tailored(job["job_id"])
+        return PdfSource(pdf, file_stem(row["data"] if row else {}) + ".pdf", label="tailored for this job")
+    except Exception:
+        logger.exception("[Kit] the tailored resume could not be read")
+        return None
+
+
 def resume_for(job: dict, path=None, root=None):
-    """The resume the form fillers upload for this job: a ResumeSource for the
-    kit's variant, else the user's default variant, else None (the single
-    resume.pdf). Never raises."""
+    """The resume the form fillers upload for this job: the variant you chose for it
+    (an override), else the copy tailored for it (tailored_source), else the kit's
+    variant, else your default variant, else None (the single resume.pdf). Never raises."""
     try:
         uid = owner_of(job)
         store = ResumeStore(uid, path, root)
         kit = KitStore(uid, path).current(job["job_id"])
+        if kit and kit["selection"] == "override" and kit["variant_id"] is not None:
+            source = store.source(kit["variant_id"])
+            if source is not None:
+                return source
+        tailored = tailored_source(job, path)
+        if tailored is not None:
+            return tailored
         if kit and kit["variant_id"] is not None:
             source = store.source(kit["variant_id"])
             if source is not None:

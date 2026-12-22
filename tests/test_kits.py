@@ -34,6 +34,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from tests.inline import InlineExecutor
+
 from cryptography.fernet import Fernet
 os.environ.setdefault("APP_ENCRYPTION_KEY", Fernet.generate_key().decode())
 
@@ -1045,7 +1047,7 @@ class OrchestratorTests(Base):
         o.jobs_db = JobsDB(path=self.path)
         o.session = ApplicationSession.load(job["job_id"]) or ApplicationSession(
             job_id=job["job_id"], job_url="u", job_title="t", company="Acme", source="linkedin")
-        o._open_browser = lambda pw: Ctx()
+        o.executor = InlineExecutor(lambda: Ctx())
         return o
 
     def stage(self, job, uid=1):
@@ -1090,7 +1092,7 @@ class OrchestratorTests(Base):
     def test_a_resume_that_cannot_be_decrypted_is_on_the_timeline_and_the_application_goes_on(self):
         self.upload("Backend")
         job = self.job()
-        with mock.patch.object(crypto, "_fernet", Fernet(Fernet.generate_key())), self.assertLogs("applier.session", "ERROR"):
+        with mock.patch.object(crypto, "_fernet", Fernet(Fernet.generate_key())), self.assertLogs("applier.runner_hub", "ERROR"):
             self.orchestrator(job).run_iter1()
         self.assertEqual(self.resume_kwargs, ["<absent>"], "the filler falls back to the single resume file")
         self.assertEqual(self.stage(job), "ready_for_review")

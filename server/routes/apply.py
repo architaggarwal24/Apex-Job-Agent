@@ -1,22 +1,15 @@
 """
 server/routes/apply.py — Application session API.
 
-Includes:
-  - A per-job in-memory lock preventing the same job_id from being
-    started/answered/submitted concurrently (e.g. double-click on
-    "Start Application" before the session state has updated), which
-    could otherwise launch two Playwright contexts against the same
-    Opera profile directory.
-  - Enforcement of daily_apply_limit and min_delay_between_applies
-    (read from SettingsDB) before a REAL (non-dry-run) submission.
-    These settings previously existed in the UI but were never
-    checked anywhere.
+The per-job lock, practice mode and the daily limit / minimum gap between
+real submissions live in applier/job_lock.py (shared with the queue worker and
+the Telegram buttons); the _acquire / _release / _settings_dry_run names here
+are kept for the other route modules.
 """
 
 import asyncio
 import logging
 import re
-import threading
 from datetime import datetime
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
@@ -29,23 +22,7 @@ from db.jobs_db import JobsDB
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-# ── Per-job concurrency lock ────────────────────────────────────────────────
-_active_jobs: set[str] = set()
-_active_lock = threading.Lock()
-
-
-def _acquire(job_id: str) -> bool:
-    """Returns True if lock acquired (job wasn't already active)."""
-    with _active_lock:
-        if job_id in _active_jobs:
-            return False
-        _active_jobs.add(job_id)
-        return True
-
-
-def _release(job_id: str):
-    with _active_lock:
-        _active_jobs.discard(job_id)
+from applier.job_lock import acquire as _acquire, dry_run as _settings_dry_run, release as _release  # noqa: E402
 
 
 def _get_job(job_id: str, uid: int) -> dict:
@@ -54,15 +31,6 @@ def _get_job(job_id: str, uid: int) -> dict:
     if not job:
         raise HTTPException(404, f"Job {job_id} not found")
     return job
-
-
-def _settings_dry_run() -> bool:
-    try:
-        from db.settings_db import SettingsDB
-        return SettingsDB.get().read("dry_run", "false").lower() == "true"
-    except Exception:
-        from core.config import cfg
-        return cfg.DRY_RUN
 
 
 @router.post("/api/apply/start/{job_id}")
@@ -200,51 +168,12 @@ async def submit(job_id: str, data: dict, background_tasks: BackgroundTasks,
 
 
 def _enforce_rate_limits(uid: int):
-    """
-    Raises HTTPException(429) if the configured daily_apply_limit
-    has been reached, or if min_delay_between_applies hasn't elapsed
-    since the last successful application.
-    """
-    from applier.queue_worker import daily_limit as effective_daily_limit, quality_first
-    from db.settings_db import SettingsDB
-    settings = SettingsDB.get()
-
-    daily_limit = effective_daily_limit(settings)      # quality_first caps it at 10
+    """HTTP 429 when a real submission is not allowed now (applier/job_lock.py)."""
+    from applier.job_lock import RateLimited, check_rate_limits
     try:
-        min_delay = int(settings.read("min_delay_between_applies", "45"))
-    except ValueError:
-        min_delay = 45
-
-    jobs_db = JobsDB(user_id=uid)
-
-    if daily_limit > 0:
-        from applier.queue_worker import applied_or_in_flight
-        applied_today = applied_or_in_flight(jobs_db)
-        if applied_today >= daily_limit:
-            hint = ("Turn off careful mode in Settings → Applying → How many a day to use your own limit, "
-                    if quality_first(settings) else
-                    "Increase the limit in Settings → Applying → How many a day, ")
-            raise HTTPException(
-                429,
-                f"Daily apply limit reached ({applied_today}/{daily_limit}). "
-                f"{hint}or try again tomorrow."
-            )
-
-    if min_delay > 0:
-        last_applied = jobs_db.get_last_applied_at()
-        if last_applied:
-            try:
-                last_dt = datetime.fromisoformat(last_applied)
-                elapsed = (datetime.now() - last_dt).total_seconds()
-                if elapsed < min_delay:
-                    wait_left = int(min_delay - elapsed)
-                    raise HTTPException(
-                        429,
-                        f"Please wait {wait_left}s before submitting another "
-                        f"application (min delay between applies: {min_delay}s)."
-                    )
-            except ValueError:
-                pass  # malformed timestamp — don't block on it
+        check_rate_limits(uid)
+    except RateLimited as e:
+        raise HTTPException(429, str(e)) from None
 
 
 @router.post("/api/apply/skip/{job_id}")

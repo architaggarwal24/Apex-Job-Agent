@@ -107,6 +107,41 @@ def _notify_listeners(path, user_id, event: dict) -> None:
             logger.warning("[JobsDB] stage listener failed: %s", type(e).__name__)
 
 
+_PLACE_ALIASES = (("bangalore", "bengaluru"), ("gurgaon", "gurugram"), ("bombay", "mumbai"), ("calcutta", "kolkata"),
+                  ("madras", "chennai"), ("new delhi", "delhi"), ("delhi ncr", "delhi"), ("poona", "pune"),
+                  ("trivandrum", "thiruvananthapuram"), ("cochin", "kochi"))
+_REMOTE_WORDS = re.compile(r"\b(remote|anywhere|work from home|wfh|worldwide)\b", re.I)
+
+
+def _first_place(loc: str) -> str:
+    s = " " + re.sub(r"[^a-z0-9 ]+", " ", (loc or "").lower().split(",")[0]) + " "
+    for a, b in _PLACE_ALIASES:
+        s = s.replace(f" {a} ", f" {b} ")
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def same_place(a: str, b: str) -> bool:
+    """Whether two listings' locations could be the same opening: either one
+    unknown, both remote, or the same first place ("Bengaluru, KA, India" and
+    "Bangalore")."""
+    a, b = (a or "").strip(), (b or "").strip()
+    if not a or not b:
+        return True
+    ra, rb = bool(_REMOTE_WORDS.search(a)), bool(_REMOTE_WORDS.search(b))
+    if ra or rb:
+        return ra and rb
+    pa, pb = _first_place(a), _first_place(b)
+    return bool(pa and pb and (pa == pb or pa in pb or pb in pa))
+
+
+def _json_or(text, default):
+    try:
+        v = json.loads(text) if text else default
+    except ValueError:
+        return default
+    return v if isinstance(v, type(default)) else default
+
+
 def _like(text: str) -> str:
     """Substring pattern for LIKE ... ESCAPE '\\', with the user's % and _ literal."""
     t = text.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
@@ -275,6 +310,8 @@ class JobsDB:
                 ("posted_at",       "TEXT DEFAULT ''"),     # when the source says the job was posted (YYYY-MM-DD), if it says
                 ("fit_score",       "INTEGER DEFAULT NULL"),  # the instant keyword match (intelligence/fit.py); never a gate
                 ("fit_reason",      "TEXT DEFAULT ''"),
+                ("score_detail",    "TEXT DEFAULT ''"),     # the AI score's matches and gaps: JSON {"pros": [], "cons": []}
+                ("also_seen",       "TEXT DEFAULT ''"),     # other sources the same job came from: JSON [{"source", "url"}]
             ]:
                 try:
                     c.execute(f"ALTER TABLE jobs ADD COLUMN {col[0]} {col[1]}")
@@ -300,6 +337,25 @@ class JobsDB:
                 c.execute("UPDATE application_events SET user_id=1 "
                           "WHERE user_id IS NULL")
 
+            c.execute("""
+                CREATE TABLE IF NOT EXISTS score_cache (
+                    user_id  INTEGER,
+                    key      TEXT NOT NULL,
+                    score    INTEGER NOT NULL,
+                    reason   TEXT NOT NULL DEFAULT '',
+                    detail   TEXT NOT NULL DEFAULT '{}',
+                    saved_at TEXT NOT NULL,
+                    PRIMARY KEY (user_id, key)
+                )""")
+            c.execute("""
+                CREATE TABLE IF NOT EXISTS job_questions (
+                    user_id    INTEGER,
+                    job_id     TEXT NOT NULL,
+                    questions  TEXT NOT NULL DEFAULT '[]',
+                    error      TEXT NOT NULL DEFAULT '',
+                    fetched_at TEXT NOT NULL,
+                    PRIMARY KEY (user_id, job_id)
+                )""")
             c.execute(REVIEW_DDL)                  # review packets live here and go with their job
             follow_ups_db.ensure_schema(c, self._clock())
             prep_db.ensure_schema(c)
@@ -437,6 +493,22 @@ class JobsDB:
             if c.execute("SELECT 1 FROM jobs WHERE apply_url=?" + and_sql,
                          (url,) + and_p).fetchone():
                 return None
+            # The same opening from another source with no link in common (a LinkedIn
+            # card and the company's own board): same title, same company, same place.
+            # It is not saved again; the first copy notes where else it was seen.
+            source = job.get("source", "")
+            for r in c.execute("SELECT job_id, location, also_seen FROM jobs WHERE title_co_key=? AND source!=?"
+                               + and_sql, (tc_key, source) + and_p).fetchall():
+                if all(tc_key.partition("|")[::2]) and same_place(r["location"], job.get("location", "")):
+                    try:
+                        seen = json.loads(r["also_seen"] or "[]")
+                    except ValueError:
+                        seen = []
+                    if not any(s.get("url") == url for s in seen) and len(seen) < 20:
+                        seen.append({"source": source, "url": url})
+                        c.execute("UPDATE jobs SET also_seen=? WHERE job_id=?" + and_sql,
+                                  (json.dumps(seen), r["job_id"]) + and_p)
+                    return None
             try:
                 c.execute("""
                     INSERT INTO jobs
@@ -551,13 +623,67 @@ class JobsDB:
             return
         self.transition(job_id, stage, actor=actor, note=error)
 
-    def update_score(self, job_id: str, score: int, reason: str):
+    def update_score(self, job_id: str, score: int, reason: str, detail: dict | None = None):
+        """The AI score, its one-line reason and (when the model gave them) its
+        matches and gaps, {"pros": [...], "cons": [...]}."""
         and_sql, and_p = self._and()
+        detail_json = json.dumps(detail) if detail and (detail.get("pros") or detail.get("cons")) else ""
         with self._conn() as c:
             c.execute("""
-                UPDATE jobs SET ai_score=?, ai_score_reason=?, updated_at=?
+                UPDATE jobs SET ai_score=?, ai_score_reason=?, score_detail=?, updated_at=?
                 WHERE job_id=?""" + and_sql,
-                (score, reason, self._clock().isoformat(), job_id) + and_p)
+                (score, reason, detail_json, self._clock().isoformat(), job_id) + and_p)
+
+    # ── a form's questions, read ahead (applier/prefetch.py) ──────
+
+    def save_questions(self, job_id: str, questions: list[dict] | None, error: str = "") -> None:
+        with self._conn() as c:
+            c.execute("INSERT OR REPLACE INTO job_questions (user_id, job_id, questions, error, fetched_at) "
+                      "VALUES (?,?,?,?,?)", (self.user_id, job_id, json.dumps(questions or []), error[:300],
+                                             self._clock().isoformat()))
+
+    def questions_for(self, job_ids: list[str]) -> dict[str, dict]:
+        """{job_id: {"questions": [...], "error": str, "fetched_at": iso}} for the ones read ahead."""
+        out = {}
+        ids = list(job_ids)
+        for i in range(0, len(ids), 500):
+            chunk = ids[i:i + 500]
+            marks = ",".join("?" * len(chunk))
+            with self._conn() as c:
+                for r in c.execute(f"SELECT job_id, questions, error, fetched_at FROM job_questions "
+                                   f"WHERE user_id IS ? AND job_id IN ({marks})", (self.user_id, *chunk)):
+                    out[r["job_id"]] = {"questions": _json_or(r["questions"], []), "error": r["error"],
+                                        "fetched_at": r["fetched_at"]}
+        return out
+
+    # ── the score cache (intelligence/scorer.cache_key) ───────────
+
+    CACHE_DAYS = 30
+
+    def cached_score(self, key: str) -> dict | None:
+        """A score this user already paid for (same listing, same profile, same
+        model), when it is under CACHE_DAYS old."""
+        from datetime import timedelta
+        oldest = (self._clock() - timedelta(days=self.CACHE_DAYS)).isoformat()
+        with self._conn() as c:
+            r = c.execute("SELECT score, reason, detail FROM score_cache WHERE user_id IS ? AND key=? AND saved_at>=?",
+                          (self.user_id, key, oldest)).fetchone()
+        if not r:
+            return None
+        try:
+            detail = json.loads(r["detail"] or "{}")
+        except ValueError:
+            detail = {}
+        return {"score": r["score"], "reason": r["reason"],
+                "pros": detail.get("pros", []), "cons": detail.get("cons", [])}
+
+    def save_cached_score(self, key: str, scored: dict) -> None:
+        detail = json.dumps({"pros": scored.get("pros", []), "cons": scored.get("cons", [])})
+        with self._conn() as c:
+            c.execute("INSERT OR REPLACE INTO score_cache (user_id, key, score, reason, detail, saved_at) "
+                      "VALUES (?,?,?,?,?,?)",
+                      (self.user_id, key, int(scored["score"]), scored.get("reason", "")[:1000], detail,
+                       self._clock().isoformat()))
 
     def update_fit(self, job_id: str, score: int, reason: str):
         """The quick-match score (intelligence/fit.py). Sorting and display only:
@@ -1027,12 +1153,14 @@ class JobsDB:
         None if this view doesn't own it."""
         and_sql, and_p = self._and()
         with self._conn() as c:
-            r = c.execute(f"SELECT {self._APP_COLS}, description, ai_score_reason, fit_reason "
-                          "FROM jobs WHERE job_id=?" + and_sql,
+            r = c.execute(f"SELECT {self._APP_COLS}, description, ai_score_reason, fit_reason, "
+                          "score_detail, also_seen FROM jobs WHERE job_id=?" + and_sql,
                           (job_id,) + and_p).fetchone()
             if r is None:
                 return None
             d = dict(r)
+            d["score_detail"] = _json_or(d.get("score_detail"), {})
+            d["also_seen"] = _json_or(d.get("also_seen"), [])
             d.update(hunt.derive(d["stage"], d["stage_entered_at"], self._clock(), self._stale_days()))
             d.update(_fit(d))
             d["events"] = [_event_dict(e) for e in c.execute(
@@ -1112,6 +1240,18 @@ class JobsDB:
                 (me["title_co_key"], me["user_id"], job_id) + lifecycle.SUBMITTED_OR_LATER
             ).fetchone()
         return dict(r) if r else None
+
+    def question_jobs(self, limit: int = 300) -> list[dict]:
+        """The jobs whose questions matter now: queued (the agent will reach them)
+        and waiting on you with a question. Queue order."""
+        and_sql, and_p = self._and()
+        with self._conn() as c:
+            rows = c.execute(
+                "SELECT job_id, title, company, url, apply_url, stage, blocked_reason FROM jobs "
+                "WHERE (stage='queued' OR (stage='needs_you' AND blocked_reason='question'))" + and_sql
+                + " ORDER BY stage='needs_you' DESC, ai_score DESC NULLS LAST, stage_entered_at ASC LIMIT ?",
+                and_p + (limit,)).fetchall()
+        return [dict(r) for r in rows]
 
     def jobs_in_stage(self, stage: str) -> list[dict]:
         """This user's jobs currently at `stage`, in queue order: highest

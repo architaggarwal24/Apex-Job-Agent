@@ -6,9 +6,10 @@
 'use client'
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
-import { FileText, TriangleAlert, Upload } from 'lucide-react'
+import { FileText, TriangleAlert, Upload } from '@/components/icons'
 import { api } from '@/lib/api'
 import { SkeletonCard } from '@/components/layout/Skeleton'
+import SaveDock from '@/components/ui/SaveDock'
 
 const CATEGORY_LABELS = { personal: 'Personal', professional: 'Professional', education: 'Education', identity: 'Identity' }
 const CATEGORY_ORDER  = ['personal', 'professional', 'education', 'identity']
@@ -43,7 +44,7 @@ const username = (key, value) => {
 function Field({ f, value, set }) {
   const id = `pf-${f.key}`
   return (
-    <div className="fg">
+    <div className={`fg ${String(value).trim() ? '' : 'blank-f'}`}>
       <label htmlFor={id}>{PREFIXED[f.key]?.label || f.label}</label>
       {PREFIXED[f.key] ? (
         <div className="in-prefix">
@@ -53,7 +54,7 @@ function Field({ f, value, set }) {
         </div>
       ) : f.data_type === 'select' ? (
         <select id={id} className="in" value={value} onChange={e => set(e.target.value)}>
-          {(SELECT_OPTIONS[f.key] || ['']).map(o => <option key={o} value={o}>{o || '—'}</option>)}
+          {(SELECT_OPTIONS[f.key] || ['']).map(o => <option key={o} value={o}>{o || 'Not set'}</option>)}
         </select>
       ) : f.data_type === 'textarea' ? (
         <textarea id={id} className="in" value={value} onChange={e => set(e.target.value)} />
@@ -92,31 +93,32 @@ function ProfilePage() {
     setSaving(true); setSaveMsg('')
     try {
       const r = await api('/api/profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(dirty) })
-      setSaveMsg(`✓ Saved ${r.updated} field${r.updated === 1 ? '' : 's'}`)
+      setSaveMsg(`Saved ${r.updated} field${r.updated === 1 ? '' : 's'}`)
       setDirty({}); load()
-    } catch (e) { setSaveMsg('✗ ' + e.message) }
+    } catch (e) { setSaveMsg(`Not saved: ${e.message}`) }
     setSaving(false)
   }
 
   const uploadResume = async (file) => {
     if (!file) return
     if (!file.name.toLowerCase().endsWith('.pdf')) { setResumeMsg('Only PDF files are accepted'); return }
-    setResumeMsg('Uploading & parsing…')
+    setResumeMsg('Reading your resume…')
     const fd = new FormData(); fd.append('file', file)
     try {
       const r = await fetch('/api/setup/upload-resume', { method: 'POST', body: fd })
       const j = await r.json()
       if (r.ok && j.status === 'ok') {
-        setResumeMsg(`✓ Parsed "${file.name}" — ${j.name || 'name'}, ${(j.skills || []).length} skills found. Fields were overwritten — review every tab before saving.`)
+        setResumeMsg(`Read “${file.name}”: ${j.name || 'your name'} and ${(j.skills || []).length} skills. It filled the fields below, so look through every tab.`)
         setResumeExists(true); load()
-      } else setResumeMsg('✗ ' + (j.error || 'Upload failed — check the PDF and try again'))
-    } catch (e) { setResumeMsg('✗ Upload failed: ' + e.message) }
+      } else setResumeMsg(j.error || 'The upload failed. Check the PDF and try again.')
+    } catch (e) { setResumeMsg(`The upload failed: ${e.message}`) }
     if (fileInput.current) fileInput.current.value = ''
   }
 
   const cats = byCategory ? CATEGORY_ORDER.filter(c => byCategory[c]?.length) : []
   const tab = cats.includes(params.get('t')) ? params.get('t') : cats[0]
   const open = t => router.replace(`${pathname}?t=${t}`, { scroll: false })
+  useEffect(() => { if (!saveMsg) return undefined; const t = setTimeout(() => setSaveMsg(''), 5000); return () => clearTimeout(t) }, [saveMsg])
   // "To fill": empty fields, not counting the ones marked optional.
   const empty = cat => byCategory[cat].filter(f => !String(fieldValue(cat, f.key)).trim() && !/optional/i.test(f.label)).length
   const unsaved = cat => byCategory[cat].some(f => f.key in dirty)
@@ -131,11 +133,11 @@ function ProfilePage() {
         </div>
         <input ref={fileInput} type="file" accept="application/pdf" style={{ display: 'none' }} aria-label="Resume PDF"
           onChange={e => uploadResume(e.target.files[0])} />
-        <button className="btn" onClick={() => fileInput.current.click()}><Upload className="lucide" />Upload new resume</button>
+        <button className="btn" onClick={() => fileInput.current.click()}><Upload className="ic" />Upload new resume</button>
       </div>
 
       <div className={`pf-resume ${resumeExists === false ? 'missing' : ''}`} data-resume-state={resumeExists === null ? '' : resumeExists ? 'on-file' : 'missing'}>
-        {resumeExists === false ? <TriangleAlert className="lucide" aria-hidden="true" /> : <FileText className="lucide" aria-hidden="true" />}
+        {resumeExists === false ? <TriangleAlert className="ic" aria-hidden="true" /> : <FileText className="ic" aria-hidden="true" />}
         {resumeMsg ? <span>{resumeMsg}</span>
           : resumeExists === false ? <span>No resume on file yet. Upload a PDF and these fields are filled from it.</span>
           : resumeExists ? <span>Resume on file. Uploading a new one re-reads it and overwrites these fields.</span>
@@ -149,25 +151,23 @@ function ProfilePage() {
             return (
               <button key={c} role="tab" aria-selected={tab === c} className={`tab ${tab === c ? 'on' : ''}`} onClick={() => open(c)} data-tab={c}>
                 {CATEGORY_LABELS[c]}
-                {left > 0 && <span className="n" title={`${left} field${left === 1 ? '' : 's'} to fill`}>{left}</span>}
-                {unsaved(c) && <span className="dot y" title="Unsaved changes" />}
+                {left > 0 && <span className="n" title={`${left} field${left === 1 ? '' : 's'} to fill`}>{left} empty</span>}
+                {unsaved(c) && <span className="dot b" title="Unsaved changes" />}
               </button>)
           })}
         </nav>
-        <section className="card section" role="tabpanel" aria-label={CATEGORY_LABELS[tab]} data-category={tab}>
+        <section className="pf-fields" role="tabpanel" aria-label={CATEGORY_LABELS[tab]} data-category={tab}>
           <div className="grid2">
             {byCategory[tab].map(f => <Field key={f.key} f={f} value={fieldValue(tab, f.key)} set={v => setField(f.key, v)} />)}
           </div>
         </section>
       </>}
 
-      <div className="save-bar">
-        {saveMsg ? <span className="m">{saveMsg}</span>
-          : n > 0 && <span className="m">{n} unsaved change{n === 1 ? '' : 's'}{cats.filter(unsaved).length > 1 ? ` across ${cats.filter(unsaved).length} tabs` : ''}</span>}
-        <button className="btn primary" disabled={saving || n === 0} onClick={save}>
-          {saving ? 'Saving…' : `Save changes${n ? ` (${n})` : ''}`}
-        </button>
-      </div>
+      <SaveDock show={n > 0 || saving || !!saveMsg}>
+        <span className="m" role="status">{saveMsg || `${n} unsaved change${n === 1 ? '' : 's'}${cats.filter(unsaved).length > 1 ? ` in ${cats.filter(unsaved).length} tabs` : ''}`}</span>
+        {n > 0 && <button className="btn" disabled={saving} onClick={() => setDirty({})}>Discard</button>}
+        {n > 0 && <button className="btn primary" disabled={saving} onClick={save}>{saving ? 'Saving' : 'Save changes'}</button>}
+      </SaveDock>
     </>
   )
 }

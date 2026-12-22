@@ -4,7 +4,8 @@
 #
 # One folder, not one file: a one-file build unpacks itself to a temp folder on every
 # launch, which is slow and trips antivirus scanners. The browser is NOT bundled: Apex
-# drives the Chromium-based browser you already have.
+# drives the Chromium-based browser you already have (the built-in runner, runner/, with
+# the browser agent, browser-use, is part of the engine).
 # -*- mode: python ; coding: utf-8 -*-
 from pathlib import Path
 
@@ -24,8 +25,8 @@ for pkg in ("applier", "core", "db", "intelligence", "scraper", "server", "track
     hiddenimports += collect_submodules(pkg)
 
 # Third-party packages that load parts of themselves dynamically or ship data files.
-for pkg in ("uvicorn", "jobspy", "pdfplumber", "pdfminer", "playwright", "certifi", "tzdata", "apscheduler",
-            "google.genai"):
+for pkg in ("uvicorn", "jobspy", "pdfplumber", "pdfminer", "playwright", "certifi", "tzdata", "google.genai",
+            "browser_use", "cdp_use", "bubus", "docx"):        # docx: Word export's default template
     try:
         d, b, h = collect_all(pkg)
         datas += d
@@ -40,7 +41,7 @@ a = Analysis(
     binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
-    excludes=["tests", "tkinter", "matplotlib", "IPython", "notebook", "browser_use"],
+    excludes=["tests", "tkinter", "matplotlib", "IPython", "notebook"],
     noarchive=False,
 )
 # If googleapiclient gets pulled in, leave out its ~100 MB of discovery JSON: Apex never reads it.

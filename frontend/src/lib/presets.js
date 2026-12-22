@@ -16,5 +16,5 @@ export const PRESETS = [
   { id: 'fireworks', label: 'Fireworks AI',  base_url: 'https://api.fireworks.ai/inference/v1' },
   { id: 'lmstudio',  label: 'LM Studio (local)', base_url: 'http://localhost:1234/v1',
     hint: 'No key needed. Start the local server inside LM Studio first.' },
-  { id: 'custom',    label: 'Other — any OpenAI-compatible URL', base_url: '' },
+  { id: 'custom',    label: 'Other: any OpenAI-compatible URL', base_url: '' },
 ]

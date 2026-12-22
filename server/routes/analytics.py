@@ -26,3 +26,12 @@ router = APIRouter()
 async def outcomes(uid: int = Depends(get_current_user_id)):
     threshold = SettingsDB.get().auto_skip_score_threshold()
     return JSONResponse(OutcomeStats(uid, cfg.JOBS_DB_PATH).report(threshold))
+
+
+@router.get("/api/usage")
+async def ai_usage(days: int = 7, uid: int = Depends(get_current_user_id)):
+    """What the AI cost over the last `days` days (core/usage.py): calls, tokens and
+    an estimated price, by purpose, by model and by day. The whole instance's use:
+    every call is made on the owner's key."""
+    from core import usage
+    return JSONResponse(usage.summary(days))

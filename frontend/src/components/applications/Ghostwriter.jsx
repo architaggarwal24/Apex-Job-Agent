@@ -6,6 +6,7 @@
 import { useState } from 'react'
 import { send } from '@/lib/api'
 import { copyText } from '@/lib/live'
+import { isEnter } from '@/lib/keys'
 
 export default function Ghostwriter({ app }) {
   const [tab, setTab] = useState('chat')
@@ -46,7 +47,7 @@ export default function Ghostwriter({ app }) {
           {busy === 'chat' && <div className="gw-msg ai"><span className="sp" /></div>}
         </div>
         <div className="row"><input className="in grow" placeholder="Ask anything about this job…" value={msg} onChange={e => setMsg(e.target.value)}
-                                    onKeyDown={e => { if (e.key === 'Enter') chat() }} />
+                                    onKeyDown={e => { if (isEnter(e)) chat() }} />
           <button className="btn primary" disabled={busy === 'chat' || !msg.trim()} onClick={chat}>Send</button></div>
       </>}
       {tab === 'cover' && <>

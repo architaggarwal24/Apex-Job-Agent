@@ -8,6 +8,9 @@ Today page shows this list until every item is done.
                   one of this user's resume variants (db/resumes_db.py)
     profile       the profile's required details are filled in (name, e-mail, phone -
                   ProfileDB.is_complete, what setup.html's step 2 asked for)
+    key_answers   the answers most application forms ask and that only you know: current and
+                  expected CTC and your city (notice period, experience and relocation sit
+                  next to them, pre-filled with defaults you can change in place)
     search_prefs  job titles AND locations to search for are saved (setup.html steps 3-4)
     llm           an LLM provider was tested successfully (Settings > Providers, "Test")
     login         a job site has a saved, unexpired login session (Settings > Job Site Sessions).
@@ -28,6 +31,12 @@ it tests without a server.
 
 import json
 from datetime import datetime
+
+# key_answers: done when these are filled; the inline form on Today edits all of KEY_FORM
+KEY_ANSWERS = ("current_ctc_lpa", "expected_ctc_lpa", "location_city")
+KEY_FORM = ("current_ctc_lpa", "expected_ctc_lpa", "notice_period_days", "location_city", "experience_years",
+            "willing_to_relocate")
+KEY_LABELS = {"current_ctc_lpa": "current CTC", "expected_ctc_lpa": "expected CTC", "location_city": "city"}
 
 LLM_TESTED_KEY = "setup_llm_tested"
 SEARCH_RUN_KEY = "setup_search_run"
@@ -68,6 +77,7 @@ def build(*, settings, profile_flat: dict, profile_missing: list, resume_file: b
     `search_needs_login` whether any job board is searched with the saved-login browser engine.
     done/total and complete count the required items only."""
     tested = llm_tested(settings)
+    key_missing = [k for k in KEY_ANSWERS if not str(profile_flat.get(k, "") or "").strip()]
     titles, places = _json_list(profile_flat.get("search_positions")), _json_list(profile_flat.get("search_locations"))
     sites = sorted(p for p, ok in logged_in.items() if ok)
     searched = settings.read(SEARCH_RUN_KEY, "") or ""
@@ -77,6 +87,9 @@ def build(*, settings, profile_flat: dict, profile_missing: list, resume_file: b
          "detail": ("resume on file" if resume_file else "") + (f"{', ' if resume_file else ''}{resume_variants} resume variant(s)" if resume_variants else "")},
         {"key": "profile", "label": "Fill in your details (name, e-mail, phone)", "href": "/profile",
          "done": not profile_missing, "detail": f"missing: {', '.join(profile_missing)}" if profile_missing else "complete"},
+        {"key": "key_answers", "label": "Answer what most forms ask (salary, notice, city)", "href": "",
+         "done": not key_missing, "detail": f"missing: {', '.join(KEY_LABELS[k] for k in key_missing)}" if key_missing else "complete",
+         "values": {k: str(profile_flat.get(k, "") or "") for k in KEY_FORM}},
         {"key": "search_prefs", "label": "Choose job titles and locations to search", "href": "",
          "done": bool(titles and places),
          "detail": f"{len(titles)} title(s), {len(places)} location(s)", "titles": titles, "locations": places},

@@ -72,6 +72,7 @@ DEFAULTS = {
     "notify_telegram_enabled": "false",
     "notify_telegram_bot_token": "",
     "notify_telegram_chat_id": "",
+    "notify_telegram_actions_enabled": "false",     # Approve / Skip buttons (applier/telegram_actions.py)
     "notify_quiet_start": "",
     "notify_quiet_end": "",
     **{f"notify_event_{k}": "true" for k in KINDS},
@@ -448,7 +449,18 @@ class Notifier:
                     if oldest is not None and now - oldest < DIGEST_WINDOW:
                         continue
                 subject, text = compose(kind, [i["text"] for i in items])
-                ok = deliver(conf, chans, subject, text, self._transports)
+                if kind == "ready_for_review" and "telegram" in chans and _on(conf.get("notify_telegram_actions_enabled")):
+                    # Telegram gets one message per application, with Approve / Skip buttons.
+                    others = [c for c in chans if c != "telegram"]
+                    ok = deliver(conf, others, subject, text, self._transports) if others else []
+                    try:
+                        from applier import telegram_actions
+                        if telegram_actions.send_review_buttons(conf, items, self.path, self.user_id):
+                            ok.append("telegram")
+                    except Exception as e:
+                        logger.warning("[Notify] review buttons failed: %s", type(e).__name__)
+                else:
+                    ok = deliver(conf, chans, subject, text, self._transports)
                 store.mark([i["id"] for i in items], "sent" if ok else "failed", now)
                 store.set_last_sent(kind, now)
                 sent.append(kind)
@@ -456,9 +468,22 @@ class Notifier:
             logger.warning("[Notify] flush failed: %s", type(e).__name__)
         return sent
 
+    def poll_buttons(self) -> int:
+        """Act on Approve / Skip presses from Telegram (applier/telegram_actions.py). Never raises."""
+        try:
+            conf = read_config(self.settings())
+            if "telegram" not in channels(conf) or not _on(conf.get("notify_telegram_actions_enabled")):
+                return 0
+            from applier import telegram_actions
+            return telegram_actions.poll(conf, self.settings(), self.user_id, self.path)
+        except Exception as e:
+            logger.warning("[Notify] Telegram buttons check failed: %s", type(e).__name__)
+            return 0
+
     def tick(self) -> dict:
-        """One round: the periodic checks, then the flush. Never raises."""
+        """One round: Telegram button presses, the periodic checks, then the flush. Never raises."""
         now = self._clock()
+        self.poll_buttons()
         found = {}
         for name, check in (("follow_up_due", self.check_follow_ups), ("interview_soon", self.check_interviews)):
             try:

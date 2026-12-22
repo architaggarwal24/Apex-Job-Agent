@@ -116,33 +116,13 @@ class OwnerBoundaryTests(unittest.TestCase):
 
 
 @unittest.skipUnless(HAVE_FASTAPI, "fastapi + httpx not installed")
-class RunnerUploadGuardTests(unittest.TestCase):
-    """Unverified lead: the screenshot body was spooled before the token was checked."""
-
-    def setUp(self):
-        _http.HttpAuthTests.setUp(self)
-
-    def tearDown(self):
-        _http.HttpAuthTests.tearDown(self)
-
-    def test_no_token_is_refused_before_the_body_is_read(self):
-        r = self.client.post("/api/runner/abc/screenshot", files={"file": ("a.png", b"x" * 100, "image/png")})
-        self.assertEqual(r.status_code, 401)
-
-    def test_an_oversized_declared_body_is_refused(self):
-        r = self.client.post("/api/runner/abc/screenshot", content=b"x" * 10,
-                             headers={"content-length": str(50 * 1024 * 1024),
-                                      "authorization": "Bearer apxr_whatever"})
-        self.assertEqual(r.status_code, 413)
-
-
 class ProxyHeaderTests(unittest.TestCase):
-    """Finding 5: uvicorn must not trust X-Forwarded-For unless a proxy is named."""
+    """Finding 5: uvicorn never trusts X-Forwarded-For (a desktop engine has no proxy in front)."""
 
-    def test_main_turns_proxy_headers_off_by_default(self):
+    def test_main_never_trusts_proxy_headers_and_listens_on_loopback_only(self):
         src = (Path(__file__).resolve().parent.parent / "main.py").read_text(encoding="utf-8")
-        self.assertIn("proxy_headers=bool(trusted)", src)
-        self.assertIn('os.getenv("TRUSTED_PROXY_IPS", "")', src)
+        self.assertIn('host="127.0.0.1"', src)
+        self.assertIn("proxy_headers=False", src)
 
 
 class SseRevocationTests(unittest.TestCase):

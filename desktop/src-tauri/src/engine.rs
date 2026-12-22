@@ -15,12 +15,25 @@ use std::time::{Duration, Instant};
 #[cfg_attr(debug_assertions, allow(unused_imports))]
 use tauri::{AppHandle, Manager};
 
-#[derive(Default)]
 pub struct Engine {
     child: Mutex<Option<Child>>,
+    /// Made fresh for each launch: the engine answers only requests that carry it
+    /// (server/desktop_gate.py), and only this window is ever given it.
+    token: String,
+}
+
+impl Default for Engine {
+    fn default() -> Self {
+        Engine { child: Mutex::new(None), token: launch_token() }
+    }
 }
 
 impl Engine {
+    /// The address that lets this window in: it sets the engine's cookie and opens the app.
+    pub fn enter_url(&self, port: u16) -> String {
+        format!("http://127.0.0.1:{port}/desktop/enter?t={}", self.token)
+    }
+
     /// Start the engine on a free loopback port and return the port.
     pub fn start(&self, app: &AppHandle) -> Result<u16, String> {
         let home = home_dir(app)?;
@@ -30,9 +43,9 @@ impl Engine {
 
         let mut cmd = command(app)?;
         cmd.env("APEX_HOME", &home)
-            .env("APP_HOST", "127.0.0.1")
             .env("APP_PORT", port.to_string())
-            .env("COOKIE_SECURE", "false")
+            .env("APEX_DESKTOP_TOKEN", &self.token)
+            .env_remove("APEX_DEV_BROWSER")
             .env("APEX_PARENT_PID", std::process::id().to_string())
             .env("PYTHONUNBUFFERED", "1")
             .env("PYTHONIOENCODING", "utf-8")
@@ -105,6 +118,27 @@ fn home_dir(app: &AppHandle) -> Result<PathBuf, String> {
 #[cfg(debug_assertions)]
 fn home_dir(_app: &AppHandle) -> Result<PathBuf, String> {
     Ok(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join(".."))
+}
+
+/// 64 hex characters nobody else can guess. Each `RandomState` is keyed from the
+/// operating system's random source; hashing a few distinct inputs with fresh keys
+/// gives 256 bits that are unpredictable without those keys (std only, no extra crate).
+fn launch_token() -> String {
+    use std::collections::hash_map::RandomState;
+    use std::hash::{BuildHasher, Hasher};
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let mut out = String::with_capacity(64);
+    for i in 0u64..4 {
+        let mut h = std::thread::spawn(RandomState::new).join().unwrap_or_default().build_hasher();
+        h.write_u64(i);
+        h.write_u128(nanos);
+        h.write_u32(std::process::id());
+        out.push_str(&format!("{:016x}", h.finish()));
+    }
+    out
 }
 
 fn free_port() -> Result<u16, String> {

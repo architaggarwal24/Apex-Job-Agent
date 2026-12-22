@@ -16,6 +16,7 @@ export const DEFAULT_PREFS = {
   density: 'comfortable', // compact | comfortable | spacious
   size: 'md',             // sm | md | lg | xl   (text size; the UI is rem-based)
   motion: 'system',       // system | reduce | full
+  sound: 'on',            // on | off  (lib/sound.js; nothing on <html> changes)
 }
 
 // Every option offered in Settings, in one place. Values double as the whitelist
@@ -25,6 +26,7 @@ export const OPTIONS = {
   density: [['compact', 'Compact'], ['comfortable', 'Comfortable'], ['spacious', 'Spacious']],
   size:    [['sm', 'Small'], ['md', 'Default'], ['lg', 'Large'], ['xl', 'Extra large']],
   motion:  [['system', 'Follow system'], ['reduce', 'Reduce'], ['full', 'Full']],
+  sound:   [['on', 'On'], ['off', 'Off']],
 }
 
 // ── Must stay fully self-contained (no outer variables, no helpers, ES5 style): ──

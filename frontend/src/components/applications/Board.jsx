@@ -6,10 +6,10 @@
 'use client'
 import { useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { AlertTriangle } from 'lucide-react'
+import { AlertTriangle } from '@/components/icons'
 import { spring } from '@/lib/motion'
 import { fitOf } from '@/lib/filters'
-import { POST_SUBMISSION, STAGE_COLOR, applyHost, reasonLabel, scoreClass, stageLabel } from '@/lib/stages'
+import { POST_SUBMISSION, STAGE_COLOR, applyHost, reasonLabel, scoreClass, sourceName, stageLabel } from '@/lib/stages'
 
 // The AI score as a small arc: the number stays readable, the arc shows at a glance.
 export function Score({ n }) {
@@ -21,7 +21,7 @@ export function Score({ n }) {
         <circle className="trk" cx="18" cy="18" r={R} />
         <circle className="arc" cx="18" cy="18" r={R} strokeDasharray={C} strokeDashoffset={C * (1 - pct / 100)} />
       </svg>
-      {n ?? '—'}
+      {n ?? '–'}
     </span>
   )
 }
@@ -37,12 +37,12 @@ export function Card({ a, cursor, openId, onOpen, draggable }) {
       <div className="m">{a.company}</div>
       <Score n={fitOf(a)} />
       <div className="kb-meta">
-        {a.source && <span className="m">{a.source}</span>}
-        {a.apply_url && a.apply_url !== a.url && <span className="m" title="Applies on the company's own form - no job-board account needed">→ {applyHost(a.apply_url)}</span>}
+        {a.source && <span className="m">{sourceName(a.source)}</span>}
+        {a.apply_url && a.apply_url !== a.url && <span className="m" title="Applies on the company's own form - no job-board account needed">on {applyHost(a.apply_url)}</span>}
         {a.days_in_stage != null && <span className="m" title="Days in this stage">{a.days_in_stage}d</span>}
         {a.stale && <span className="badge b-wait" title="Waiting longer than this stage's limit">stale</span>}
       </div>
-      {a.stage === 'needs_you' && a.blocked_reason && <div className="kb-reason"><AlertTriangle className="lucide" aria-hidden="true" />{reasonLabel(a.blocked_reason)}</div>}
+      {a.stage === 'needs_you' && a.blocked_reason && <div className="kb-reason"><AlertTriangle className="ic" aria-hidden="true" />{reasonLabel(a.blocked_reason)}</div>}
     </motion.div>
   )
 }

@@ -5,22 +5,23 @@
 // same app — rather than a standalone login.html — is the whole point
 // of "one frontend": there's exactly one place this UI is defined.
 //
-// The left side shows what Apex actually does, as the one moving thing on the page:
-// a review packet fills in field by field (each value tagged with where it came
-// from) and stops at the approval gate. Nothing else animates.
+// The left side shows what Apex actually does, as the one moving thing on the page: an
+// application fills in field by field, the ring gains a segment for each (amber for the one
+// an AI wrote), and it stops at the key that only you press. Nothing else animates.
 'use client'
 import { useState } from 'react'
 import { motion } from 'motion/react'
-import { ShieldCheck } from 'lucide-react'
+import { Send } from '@/components/icons'
+import FitRing from '@/components/ui/FitRing'
 import LogoMark from '@/components/layout/LogoMark'
 import { EASE } from '@/lib/motion'
 
 const PACKET = [
   { k: 'Full name', v: 'Your name', src: 'Profile' },
   { k: 'Email', v: 'you@example.com', src: 'Profile' },
-  { k: 'Notice period', v: '30 days', src: 'Answer bank' },
-  { k: 'Expected salary', v: '₹28 LPA', src: 'Answer bank' },
-  { k: 'Why this role?', v: 'I build reliable APIs and want to…', src: 'AI draft', ai: true },
+  { k: 'Notice period', v: '30 days', src: 'Saved answer' },
+  { k: 'Expected salary', v: '₹28 LPA', src: 'Saved answer' },
+  { k: 'Why this role?', v: 'I build reliable APIs and want to…', src: 'Written by AI', ai: true },
 ]
 
 const rows = { hidden: {}, show: { transition: { staggerChildren: 0.32, delayChildren: 0.5 } } }
@@ -58,25 +59,19 @@ export default function Login({ onAuthed, signupOpen }) {
           <h1>Applications filled for you. Sent only when you approve.</h1>
           <p className="lead">Apex finds roles that fit, fills each application from your profile and saved answers,
             and shows you every field before anything leaves your computer.</p>
-          <motion.div className="lp" aria-hidden="true" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}
-                      transition={{ duration: 0.45, ease: EASE }}>
-            <div className="lp-head">
-              <span className="lp-co">R</span>
-              <div><b>Backend Engineer</b><small>Review packet, 5 fields</small></div>
+          <motion.div className="lp" aria-hidden="true" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, ease: EASE }}>
+            <div className="lp-ring"><FitRing size="md" score={86} segs={PACKET.map(f => (f.ai ? 'flag' : 'on'))} /></div>
+            <div className="lp-main">
+              <b className="lp-t">Backend Engineer</b>
+              <motion.div variants={rows} initial="hidden" animate="show">
+                {PACKET.map(f => (
+                  <motion.div key={f.k} className={`lp-row ${f.ai ? 'flag' : ''}`} variants={row}>
+                    <span className="k">{f.k}</span><span className="v">{f.v}</span><span className="s">{f.src}</span>
+                  </motion.div>))}
+              </motion.div>
+              <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.5 + PACKET.length * 0.32, duration: 0.3 }}>
+                <span className="key call lp-key"><span className="key-top"><Send weight="fill" /><span className="key-k">A</span></span><span className="key-l">Approve and send</span></span></motion.div>
             </div>
-            <motion.div className="lp-rows" variants={rows} initial="hidden" animate="show">
-              {PACKET.map(f => (
-                <motion.div key={f.k} className={`lp-row ${f.ai ? 'flag' : ''}`} variants={row}>
-                  <span className="k">{f.k}</span><span className="v">{f.v}</span>
-                  <span className={`lp-src ${f.ai ? 'ai' : ''}`}>{f.src}</span>
-                </motion.div>))}
-            </motion.div>
-            <motion.div className="lp-gate" initial={{ opacity: 0 }} animate={{ opacity: 1 }}
-                        transition={{ delay: 0.5 + PACKET.length * 0.32, duration: 0.4, ease: EASE }}>
-              <ShieldCheck className="lucide" />
-              <span className="m">Waiting for you. 1 AI draft to check.</span>
-              <span className="lp-approve">Approve &amp; send</span>
-            </motion.div>
           </motion.div>
         </div>
         <p className="login-foot">Runs on your own computer. Your resume, answers and job-site logins stay there.</p>
@@ -84,6 +79,7 @@ export default function Login({ onAuthed, signupOpen }) {
 
       <main className="login-main">
         <form className="login-card" onSubmit={submit} noValidate>
+          <div className="logo"><LogoMark /><span>Apex</span></div>
           <h2>{signup ? 'Create your account' : 'Sign in to Apex'}</h2>
           <p className="sub">{signup ? 'The first account on this computer becomes the owner.' : 'Pick up where you left off.'}</p>
 
@@ -100,10 +96,10 @@ export default function Login({ onAuthed, signupOpen }) {
             {signup && <div className="hint">At least 8 characters.</div>}
           </div>
 
-          {msg && <div className="fg msg-err" role="alert" style={{ fontSize: '.8125rem' }}>{msg}</div>}
+          {msg && <div className="fg msg-err" role="alert">{msg}</div>}
 
           <button type="submit" className="btn primary" style={{ width: '100%' }} disabled={busy}>
-            {busy ? (signup ? 'Creating account…' : 'Signing in…') : signup ? 'Create account' : 'Sign in'}
+            {busy ? (signup ? 'Creating it' : 'Signing in') : signup ? 'Create account' : 'Sign in'}
           </button>
 
           {signupOpen && (

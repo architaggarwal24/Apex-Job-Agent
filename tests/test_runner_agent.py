@@ -397,7 +397,7 @@ class WholePassTests(TRC.Base):
         self.addCleanup(self.site.close)
         self.db = JobsDB(path=self.path, user_id=1)
         self.profile_db = TRC.FakeProfileDB()
-        self.token = RunnerTokenStore(1, self.path).create("laptop")
+        self.token = {"id": RunnerTokenStore(1, self.path).builtin_id()}
         self.provider = ScriptedProvider()
 
         def orchestrator(job):
@@ -520,7 +520,7 @@ class RunnerChoiceTests(TRC.Base):
         body, steps = self.go(FakeAgent(AG.AgentGaveUp("the date picker would not open")))
         self.assertEqual(len(self.fake_pass.calls), 1)
         self.assertIn("agent_fallback", steps)
-        msg = next(e["data"]["message"] for e in self.server.events if e["data"]["step"] == "agent_fallback")
+        msg = next(e["data"]["message"] for e in self.server.sent_events if e["data"]["step"] == "agent_fallback")
         self.assertIn("the date picker would not open", msg)
 
     def test_an_agent_that_crashes_too(self):
@@ -553,5 +553,5 @@ class RunnerChoiceTests(TRC.Base):
         with mock.patch.object(AG, "available", lambda: "browser-use is not installed on this computer"):
             body, steps = self.go(agent)
         self.assertEqual(agent.calls, [])
-        msg = next(e["data"]["message"] for e in self.server.events if e["data"]["step"] == "agent_fallback")
+        msg = next(e["data"]["message"] for e in self.server.sent_events if e["data"]["step"] == "agent_fallback")
         self.assertIn("not installed", msg)

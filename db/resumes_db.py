@@ -334,17 +334,48 @@ class ResumeSource:
         except ResumeError:
             return False
 
+    def read(self) -> bytes:
+        """The decrypted PDF (ResumeError as ResumeStore.read)."""
+        return self.store.read(self.variant_id)
+
     @contextmanager
     def materialize(self):
-        data = self.store.read(self.variant_id)
-        sweep_stale_temp()
-        tmpdir = Path(tempfile.mkdtemp(prefix=TEMP_PREFIX))
-        try:
-            os.chmod(tmpdir, 0o700)
-            path = tmpdir / self.filename
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            with os.fdopen(fd, "wb") as f:
-                f.write(data)
+        with _plaintext_file(self.read(), self.filename) as path:
             yield path
-        finally:
-            shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+class PdfSource:
+    """A resume that is already in memory: the copy tailored for one job
+    (db/resume_docs_db.py keeps it encrypted). Same interface as ResumeSource."""
+
+    def __init__(self, data: bytes, filename: str = "resume.pdf", label: str = ""):
+        check_pdf(data)
+        self.data, self.filename, self.label = data, safe_filename(filename), label
+        self.store, self.variant_id = None, None
+
+    def exists(self) -> bool:
+        return True
+
+    def read(self) -> bytes:
+        return self.data
+
+    @contextmanager
+    def materialize(self):
+        with _plaintext_file(self.data, self.filename) as path:
+            yield path
+
+
+@contextmanager
+def _plaintext_file(data: bytes, filename: str):
+    """The PDF in a private temp file for the length of the block (see ResumeSource)."""
+    sweep_stale_temp()
+    tmpdir = Path(tempfile.mkdtemp(prefix=TEMP_PREFIX))
+    try:
+        os.chmod(tmpdir, 0o700)
+        path = tmpdir / filename
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        yield path
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)

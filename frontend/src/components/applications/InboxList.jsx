@@ -6,8 +6,9 @@
 // Checkboxes select rows for the bulk bar; a click opens the job in the detail pane.
 'use client'
 import { useEffect, useState } from 'react'
-import { applyHost, reasonLabel, scoreClass, stageLabel } from '@/lib/stages'
+import { applyHost, reasonLabel, scoreClass, sourceName, stageLabel } from '@/lib/stages'
 import { fitOf } from '@/lib/filters'
+import { ArrowDown, ArrowUp } from '@/components/icons'
 
 const PAGE = 150
 
@@ -18,7 +19,7 @@ export function Sc({ n, kind }) {
   const what = kind === 'quick' ? 'Quick match from keywords' : n == null ? 'Not scored yet' : 'AI fit score'
   return (
     <span className={`sc ${scoreClass(n)} ${kind === 'quick' ? 'quick' : ''}`} title={what} aria-label={`${what}${n == null ? '' : ` ${n}`}`} data-fit-kind={kind || ''}>
-      <span style={{ minWidth: '1.5em' }}>{n ?? '—'}</span>
+      <span style={{ minWidth: '1.5em' }}>{n ?? '–'}</span>
       <span className="meter" aria-hidden="true">{[1, 2, 3, 4, 5].map(i => <i key={i} className={i <= on ? 'on' : ''} />)}</span>
     </span>
   )
@@ -52,7 +53,7 @@ export default function InboxList({ rows, cursor, openId, selected, onSelect, on
         {COLS.map(([k, l, cls]) => (
           <button key={k} className={cls || ''} role="columnheader" aria-sort={sort.key === k ? (sort.dir > 0 ? 'ascending' : 'descending') : 'none'}
                   onClick={() => by(k)} style={k === 'found_at' ? { textAlign: 'right' } : undefined}>
-            {l}{sort.key === k ? (sort.dir > 0 ? ' ↑' : ' ↓') : ''}</button>))}
+            {l}{sort.key === k ? (sort.dir > 0 ? <ArrowUp className="ic" /> : <ArrowDown className="ic" />) : ''}</button>))}
       </div>
       {rows.slice(0, limit).map(a => {
         const form = a.apply_url && a.apply_url !== a.url ? applyHost(a.apply_url) : ''
@@ -66,12 +67,12 @@ export default function InboxList({ rows, cursor, openId, selected, onSelect, on
             <div className="il-main">
               <div className="il-t">{a.title}</div>
               <div className="il-c">{a.company}{a.location ? `, ${a.location}` : ''}
-                {a.stage === 'needs_you' && a.blocked_reason && <span className="why">, ⚠ {reasonLabel(a.blocked_reason)}</span>}
+                {a.stage === 'needs_you' && a.blocked_reason && <span className="why">, {reasonLabel(a.blocked_reason)}</span>}
                 {!['found', 'needs_you'].includes(a.stage) && <span>, {stageLabel(a.stage)}</span>}
                 {a.stale && <span className="why">, stale</span>}</div>
             </div>
-            <span className="il-form" title={form ? 'Applies on the company’s own form: no job-board account needed' : ''}>{form ? `→ ${form}` : ''}</span>
-            <span className="il-src">{a.source}</span>
+            <span className="il-form" title={form ? 'Applies on the company’s own form: no job-board account needed' : ''}>{form}</span>
+            <span className="il-src">{sourceName(a.source)}</span>
             <span className="il-age" title={a.posted_at ? `posted ${a.posted_at}` : `found ${String(a.found_at).slice(0, 10)}`}>{age(a.posted_at || a.found_at)}</span>
           </div>)
       })}

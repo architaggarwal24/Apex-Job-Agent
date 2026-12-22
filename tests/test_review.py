@@ -25,6 +25,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from tests.inline import InlineExecutor
+
 from cryptography.fernet import Fernet
 os.environ.setdefault("APP_ENCRYPTION_KEY", Fernet.generate_key().decode())
 
@@ -594,7 +596,7 @@ class OrchestratorBase(Base):
         o.jobs_db = JobsDB(path=self.path)
         o.session = ApplicationSession.load(jid) or ApplicationSession(
             job_id=jid, job_url="u", job_title="t", company=o.job["company"], source="linkedin")
-        o._open_browser = lambda pw: Ctx()
+        o.executor = InlineExecutor(lambda: Ctx())
         return o
 
     def packet(self, jid, user=1):

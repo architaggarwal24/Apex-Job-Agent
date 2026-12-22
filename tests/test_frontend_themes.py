@@ -2,7 +2,7 @@
 """
 tests/test_frontend_themes.py — the design system, checked rather than eyeballed.
 
-One look ("Deck") in two variants (light and dark, frontend/src/app/globals.css). Parses the
+One look (DESIGN.md) in two variants (light and dark, frontend/src/app/globals.css). Parses the
 CSS that actually ships and checks, for both: every token exists, text is readable
 (WCAG contrast on every surface it can sit on), the accent is visible and its button
 text readable, status / chip colours are readable on their tinted backgrounds, the
@@ -54,9 +54,11 @@ def theme_blocks() -> dict:
 THEMES = theme_blocks()
 REQUIRED = ["--bg", "--bg2", "--panel", "--panel2", "--bdr", "--bdr-soft", "--txt", "--mut", "--faint", "--acc", "--on-acc",
             "--acc-soft", "--grn", "--ylw", "--red", "--r", "--r-sm", "--bw", "--shadow", "--shadow-pop",
-            "--font-body", "--font-mono", "--head-weight", "--head-ls"]
+            "--font-body", "--font-mono", "--head-weight", "--head-ls",
+            "--call", "--on-call", "--call-soft", "--talk", "--glass", "--edge"]
 COLOUR = {"--bg", "--bg2", "--panel", "--panel2", "--bdr", "--bdr-soft", "--txt", "--mut", "--faint", "--acc", "--on-acc",
-          "--acc-soft", "--grn", "--ylw", "--red", "--blu", "--shadow", "--shadow-pop"}
+          "--acc-soft", "--grn", "--ylw", "--red", "--blu", "--hot", "--shadow", "--shadow-pop",
+          "--call", "--on-call", "--call-soft", "--talk", "--glass", "--edge"}
 
 
 # ── colour maths ─────────────────────────────────────────────────────────────
@@ -167,13 +169,23 @@ class ThemeContrastTests(unittest.TestCase):
                 self.check(name, f"{token} on the page", c, col(name, "--bg"), 4.5)
 
 
+    def test_your_call_is_readable_wherever_amber_is_used(self):
+        # amber is only ever a fill: dark ink on it, and amber-as-text (--ylw) on its soft fill
+        for name in THEMES:
+            self.check(name, "text on the amber key", col(name, "--on-call"), col(name, "--call"), 7.0)
+            self.check(name, "body text on the soft amber", col(name, "--txt"), col(name, "--call-soft"), 7.0)
+            self.check(name, "amber text on the soft amber", col(name, "--ylw"), col(name, "--call-soft"), 4.5)
+            for label, surf in surfaces(name):
+                self.check(name, f"stage colour in talks on {label}", col(name, "--talk"), surf, 3.0)
+
+
 class PickerPreviewTests(unittest.TestCase):
     def test_preview_colours_match_the_real_css(self):
         for m in re.finditer(r"\{\s*id:\s*'(\w+)'(.*?)\}", THEME_JS, re.S):
             name, body = m.group(1), m.group(2)
             meta = dict(re.findall(r"(\w+):\s*'([^']*)'", body))
             for js_key, css_key in (("bg", "--bg"), ("bg2", "--bg2"), ("panel", "--panel"), ("bdr", "--bdr"),
-                                    ("txt", "--txt"), ("mut", "--mut"), ("acc", "--acc")):
+                                    ("txt", "--txt"), ("mut", "--mut"), ("acc", "--acc"), ("call", "--call")):
                 self.assertEqual(meta[js_key].lower(), THEMES[name][css_key].lower(), f"{name}.{js_key} drifted from the CSS")
 
 

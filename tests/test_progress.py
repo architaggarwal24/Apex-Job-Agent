@@ -288,16 +288,17 @@ class ChecklistLoginTests(unittest.TestCase):
         needed = self.build(search_needs_login=True)
         item = next(i for i in needed["items"] if i["key"] == "login")
         self.assertFalse(item["optional"])
-        self.assertEqual(needed["total"], 6)
+        self.assertEqual(needed["total"], 7)
         free = self.build(search_needs_login=False)
         item = next(i for i in free["items"] if i["key"] == "login")
         self.assertTrue(item["optional"])
         self.assertIn("searching needs no login", item["detail"])
-        self.assertEqual(free["total"], 5, "the optional item doesn't count")
+        self.assertEqual(free["total"], 6, "the optional item doesn't count")
         self.assertTrue(all(not i["optional"] for i in free["items"] if i["key"] != "login"))
 
     def test_an_optional_login_does_not_hold_the_list_open(self):
-        flat = {"search_positions": json.dumps(["SRE"]), "search_locations": json.dumps(["Pune"])}
+        flat = {"search_positions": json.dumps(["SRE"]), "search_locations": json.dumps(["Pune"]),
+                "current_ctc_lpa": "8", "expected_ctc_lpa": "12", "location_city": "Pune"}
         s = self.Settings()
         s.read = lambda k, d="": {"setup_llm_tested": json.dumps({"provider": "p", "model": "m", "at": "2026-10-01"}),
                                   "setup_search_run": "2026-10-01T09:00:00"}.get(k, d)

@@ -11,6 +11,9 @@ that is already ruled out never costs a request):
                         gone out for this user (submitted or any later stage)
   blacklisted_company   the company is in the company_blacklist setting
   salary_below_floor    the listed salary tops out below min_salary_lpa
+  dealbreaker           one of your other dealbreakers (title words, work mode,
+                        sponsorship, experience gap: intelligence/dealbreakers.py),
+                        for jobs found before you set it
   job_closed            the posting says it is no longer open, or its page is
                         404/410
 
@@ -32,7 +35,7 @@ from dataclasses import dataclass, field
 
 logger = logging.getLogger(__name__)
 
-RULES = ("already_applied", "blacklisted_company", "salary_below_floor", "job_closed")
+RULES = ("already_applied", "blacklisted_company", "salary_below_floor", "dealbreaker", "job_closed")
 
 
 @dataclass
@@ -225,6 +228,16 @@ def _salary(job, jobs_db, settings, fetch) -> PreflightResult:
         {"salary": listed, "salary_high_lpa": round(parsed[1], 2), "floor_lpa": floor})
 
 
+def _dealbreaker(job, jobs_db, settings, fetch) -> PreflightResult:
+    from db.profile_db import ProfileDB
+    from intelligence import dealbreakers
+    flat = (ProfileDB().summary() or {}).get("_flat", {})
+    why = dealbreakers.check(job, flat, settings.read, basic=False)
+    if not why:
+        return PreflightResult()
+    return PreflightResult(False, "dealbreaker", f"Dealbreaker: {why}", {"reason": why})
+
+
 def _open(job, jobs_db, settings, fetch) -> PreflightResult:
     if _CLOSED_RX.search((job.get("description") or "")[:1500]):
         return PreflightResult(False, "job_closed",
@@ -246,7 +259,7 @@ def _open(job, jobs_db, settings, fetch) -> PreflightResult:
     return PreflightResult()
 
 
-_CHECKS = (_already_applied, _blacklist, _salary, _open)
+_CHECKS = (_already_applied, _blacklist, _salary, _dealbreaker, _open)
 
 
 def run(job: dict, jobs_db, settings, fetch=None) -> PreflightResult:

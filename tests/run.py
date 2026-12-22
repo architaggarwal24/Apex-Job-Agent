@@ -27,7 +27,7 @@ WEIGHTS = {
     "test_runner": 7, "test_runner_bridge": 6, "test_autonomy": 6, "test_queue_worker": 4, "test_kits": 4,
 }
 # These start a real Chromium; --fast leaves them out.
-BROWSER = {"test_runner_client", "test_adapters", "test_runner_agent", "test_runner_tabs"}
+BROWSER = {"test_runner_client", "test_adapters", "test_runner_agent", "test_runner_tabs", "test_formgym"}
 
 
 def modules(fast: bool) -> list[str]:

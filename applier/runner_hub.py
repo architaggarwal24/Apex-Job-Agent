@@ -1,12 +1,14 @@
 # applier/runner_hub.py
 """
-The server side of the runner protocol (the routes are server/routes/runner.py,
-the storage db/runner_db.py, the chooser applier/executors.py).
+The task queue between an application and the app's browser worker
+(applier/local_runner.py, which runs runner/runner.py in this process through
+runner.runner.LocalBackend). The storage is db/runner_db.py; tasks are left by
+applier/executors.py.
 
-    claim       a runner asks for work and waits up to 25 s (a long poll); it gets
+    claim       the runner asks for work and waits up to 25 s (a long poll); it gets
                 ONE task: {application, profile, answers, kit, resume, ...} or None
     events      progress while it works: timeline steps and the site type
-    screenshot  a PNG of the page; stored under a name the SERVER makes
+    screenshot  a PNG of the page; stored under a name the HUB makes
     result      the pass is over: success or an error, what it could not answer,
                 the review snapshot. The application then continues exactly as if
                 the form code had run here (Orchestrator.finish_pass)
@@ -18,9 +20,9 @@ the storage db/runner_db.py, the chooser applier/executors.py).
                 which one to open (Settings → Applying → Where it runs), which the
                 claim answer also carries so a change reaches a running runner
 
-Everything is per user: a hub is built for the token's user and every task,
-job, bank, kit and resume it touches is looked up through that user, so a
-token can only ever see or change that user's work.
+Everything is per user: a hub is built for one account and every task, job,
+bank, kit and resume it touches is looked up through that account, so one
+account's worker can only ever see or change that account's work.
 
 WHAT THE RUNNER IS TOLD. Only what the pass needs: the job, a SUBSET of the
 profile (applier/pack.py PROFILE_KEYS - no equal-opportunity facts, nothing
@@ -29,11 +31,11 @@ company, what you answered for this application, the kit and where to download
 the resume - and which browser to open (applier/browser_choice.py). Never an API
 key, any other setting, a cookie or another user's data.
 
-WHAT THE SERVER BELIEVES. Almost nothing: every event, screenshot and result is
+WHAT THE HUB BELIEVES. Almost nothing: every event, screenshot and result is
 validated (types, lengths, counts, PNG signature) and what is kept is what the
-server built from it. A screenshot's file name is generated here - the one the
+hub built from it. A screenshot's file name is generated here - the one the
 runner sends is never read - and a result can only point at screenshots this
-task uploaded, so a runner cannot make the server read or show any other file.
+task uploaded, so a runner cannot make Apex read or show any other file.
 
 LEASES AND AT-MOST-ONCE. See db/runner_db.py. sweep() runs whenever a runner
 polls and from the queue worker; it re-queues work from a runner that went
@@ -298,7 +300,7 @@ class RunnerHub:
         except Exception:
             logger.debug("[Runner] could not record a step", exc_info=True)
 
-    # ── queueing (server side) ────────────────────────────────
+    # ── queueing (the application's side) ────────────────────────────────
 
     def enqueue(self, job: dict, kind: str, params: dict | None = None) -> tuple[dict, bool]:
         task, created = self.tasks.enqueue(job["job_id"], kind, params or {}, now=self.clock())
@@ -504,12 +506,14 @@ class RunnerHub:
         """(filename, bytes) of the resume for this job, or None. The kit's
         variant, else the user's default, else the single resume.pdf."""
         from applier import kit
-        source = kit.resume_for(job, self.path, self.root)
-        if source is not None:
-            try:
-                return source.filename, source.store.read(source.variant_id)
-            except Exception:
-                logger.exception("[Runner] the chosen resume could not be read")
+        try:
+            source = kit.resume_for(job, self.path, self.root)
+            if source is not None:
+                return source.filename, source.read()
+        except Exception as e:
+            logger.error(f"[Runner] the chosen resume could not be read ({type(e).__name__}); using resume.pdf")
+            self._step(job["job_id"], "resume_unavailable",
+                       "The chosen resume could not be read - using the single resume file instead")
         legacy = Path(str(cfg.RESUME_PATH))
         if legacy.is_file():
             return "resume.pdf", legacy.read_bytes()
@@ -531,9 +535,14 @@ class RunnerHub:
         profile = self._profile_provider(self.user_id) or {}
         flat = profile.get("_flat") or {}
         company = normalize_company(job.get("company", ""))
+        try:
+            entries = AnswerBank(self.user_id, self.path).entries(limit=2000)
+        except Exception:                       # a broken answer bank never stops an application
+            logger.exception("[Runner] the answer bank could not be read; the pass goes on without it")
+            entries = []
         bank = [{"id": e["id"], "question": e["question_raw"], "answer": e["answer"], "scope": e["scope"],
                  "company": e["company"], "policy": e["policy"]}
-                for e in AnswerBank(self.user_id, self.path).entries(limit=2000)
+                for e in entries
                 if (e["answer"] or "").strip() and (e["scope"] == "global" or (
                     e["scope"] == "company" and normalize_company(e["company"]) == company))][:pack.MAX_ANSWERS]
         kit = KitStore(self.user_id, self.path).current(job["job_id"])
@@ -675,22 +684,22 @@ class RunnerHub:
         if job is None:
             return
         if action["action"] == "requeued":
-            self._step(job_id, "runner_lost", f"The runner went quiet; the {task['kind']} task is back in the queue "
+            self._step(job_id, "runner_lost", f"The browser worker went quiet; the {task['kind']} task is back in the queue "
                                                 f"(claim {task['attempts']} of {runner_db.MAX_ATTEMPTS} used)")
         elif action["action"] == "lost_submit":
-            self._step(job_id, "runner_lost_submit", "The runner went quiet during Submit")
+            self._step(job_id, "runner_lost_submit", "The browser worker went quiet during Submit")
             try:
                 self._jobs().transition(
                     job_id, "needs_you", actor="system", reason="other",
-                    note="Your runner went quiet while submitting - check on the site whether it was sent, "
+                    note="Apex stopped while submitting - check on the site whether it was sent, "
                          "then mark it applied or try again",
                     detail={"via": "runner", "lost_submit": True, "task": task["id"][:8]},
                     from_stages=("ready_for_review",))
             except (ValueError, LookupError) as e:
                 logger.warning(f"[Runner] could not park {job_id[:8]} after a lost submit: {e}")
         elif action["action"] == "expired":
-            reason = ("no runner picked it up in time" if action.get("reason") == "queue_ttl"
-                      else "the runner stopped responding too many times")
+            reason = ("the browser worker did not pick it up in time (was Apex closed?)" if action.get("reason") == "queue_ttl"
+                      else "the browser worker stopped responding too many times")
             self._step(job_id, "runner_task_expired", f"The {task['kind']} task expired: {reason}")
             if task["kind"] != "submit" and job["stage"] == "preparing":
                 self._orchestrator(job)._fail(f"The runner did not finish this application: {reason} (timed out)",

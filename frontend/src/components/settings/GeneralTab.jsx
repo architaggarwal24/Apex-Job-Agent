@@ -5,6 +5,7 @@ import { api, send } from '@/lib/api'
 import { THEMES, usePrefs } from '@/lib/theme'
 import { OPTIONS } from '@/lib/prefs'
 import ThemePreview from './ThemePreview'
+import { isEnter } from '@/lib/keys'
 
 function Segmented({ options, value, onChange }) {
   return (
@@ -29,7 +30,7 @@ export function Appearance() {
   const { prefs, setPref, resetPrefs } = usePrefs()
   if (!prefs) return null
   return (
-    <div className="card section">
+    <div className="auto-sec">
       <div className="setting-row" style={{ display: 'block' }}>
         <div className="what" style={{ marginBottom: 'var(--sp2)' }}><b>Theme</b><div className="m">Dark and light are the same design; “Follow system” switches with your OS.</div></div>
         <div className="themes">
@@ -50,6 +51,7 @@ export function Appearance() {
       <Row title="Density" hint="How much breathing room lists, cards and forms get."><Segmented options={OPTIONS.density} value={prefs.density} onChange={v => setPref('density', v)} /></Row>
       <Row title="Text size" hint="Scales text and spacing together."><Segmented options={OPTIONS.size} value={prefs.size} onChange={v => setPref('size', v)} /></Row>
       <Row title="Motion" hint="“Follow system” respects your OS reduce-motion setting."><Segmented options={OPTIONS.motion} value={prefs.motion} onChange={v => setPref('motion', v)} /></Row>
+      <Row title="Sound" hint="Soft cues when an application waits for you, when you approve, and when you press a decision key."><Segmented options={OPTIONS.sound} value={prefs.sound} onChange={v => setPref('sound', v)} /></Row>
       <div className="row" style={{ marginTop: 16 }}>
         <button className="btn" onClick={resetPrefs}>Reset appearance options</button>
         <span className="m">Saved in this browser only. Keeps your chosen theme.</span>
@@ -84,20 +86,20 @@ export function Account() {
   }
 
   return (
-    <div className="card section">
+    <div className="auto-sec">
       <Row title="Signed in as"><span className="t">{me?.email || '…'}</span></Row>
       <div className="setting-row" style={{ display: 'block' }}>
         <div className="what" style={{ marginBottom: 12 }}><b>Change password</b>
           <div className="m">Changing it signs out every other device.</div></div>
         <div className="grid2" style={{ maxWidth: 640 }}>
-          <div className="fg"><label>Current password</label>
-            <input className="in" type="password" autoComplete="current-password" value={f.current} onChange={e => setF({ ...f, current: e.target.value })} /></div>
+          <div className="fg"><label htmlFor="pw-current">Current password</label>
+            <input id="pw-current" className="in" type="password" autoComplete="current-password" value={f.current} onChange={e => setF({ ...f, current: e.target.value })} /></div>
           <div />
-          <div className="fg"><label>New password</label>
-            <input className="in" type="password" autoComplete="new-password" value={f.next} onChange={e => setF({ ...f, next: e.target.value })} /></div>
-          <div className="fg"><label>Repeat new password</label>
-            <input className="in" type="password" autoComplete="new-password" value={f.again} onChange={e => setF({ ...f, again: e.target.value })}
-              onKeyDown={e => e.key === 'Enter' && changePassword()} /></div>
+          <div className="fg"><label htmlFor="pw-next">New password</label>
+            <input id="pw-next" className="in" type="password" autoComplete="new-password" value={f.next} onChange={e => setF({ ...f, next: e.target.value })} /></div>
+          <div className="fg"><label htmlFor="pw-again">Repeat new password</label>
+            <input id="pw-again" className="in" type="password" autoComplete="new-password" value={f.again} onChange={e => setF({ ...f, again: e.target.value })}
+              onKeyDown={e => isEnter(e) && changePassword()} /></div>
         </div>
         <div className="row">
           <button className="btn primary" disabled={busy || !f.current || !f.next} onClick={changePassword}>{busy ? 'Changing…' : 'Change password'}</button>

@@ -1,0 +1,403 @@
+{
+  "about": "The form test set (applier/formgym.py). Each case: the form, how it is read (an adapter, or a plan = the fields as a correct analyser maps them), extra profile facts or saved answers, the values a correct run leaves on the page, the questions it should leave for you, and the lowest score allowed.",
+  "cases": [
+    {
+      "name": "Greenhouse board (adapter)",
+      "fixture": "tests/fixtures/greenhouse_application.html",
+      "kind": "adapter",
+      "adapter": "greenhouse",
+      "company": "Acme Robotics",
+      "answers": {
+        "Why do you want to work at Acme Robotics?": "I build robots' backend services and want to do it at Acme."
+      },
+      "expected": [
+        {
+          "selector": "#first_name",
+          "value": "Archit"
+        },
+        {
+          "selector": "#last_name",
+          "value": "Aggarwal"
+        },
+        {
+          "selector": "#email",
+          "value": "archit@example.com"
+        },
+        {
+          "selector": "#phone",
+          "value": "9876543210"
+        },
+        {
+          "selector": "#resume",
+          "value": "uploaded"
+        },
+        {
+          "selector": "#question_30001",
+          "value": "https://www.linkedin.com/in/example"
+        },
+        {
+          "selector": "#question_30003",
+          "value": "https://github.com/example"
+        },
+        {
+          "selector": "#question_30004",
+          "value": "at Acme",
+          "contains": true
+        },
+        {
+          "selector": "#question_30006",
+          "value": "No"
+        },
+        {
+          "selector": "#gender",
+          "value": ""
+        },
+        {
+          "selector": "#veteran_status",
+          "value": ""
+        }
+      ],
+      "min_score": 1.0,
+      "missing": [
+        "Are you at least 18 years of age?"
+      ]
+    },
+    {
+      "name": "Lever posting (adapter)",
+      "fixture": "tests/fixtures/lever_application.html",
+      "kind": "adapter",
+      "adapter": "lever",
+      "company": "Acme Robotics",
+      "answers": {
+        "Why are you interested in Acme Robotics?": "Robotics backends are what I do."
+      },
+      "expected": [
+        {
+          "selector": "input[name=name]",
+          "value": "Archit Aggarwal"
+        },
+        {
+          "selector": "input[name=email]",
+          "value": "archit@example.com"
+        },
+        {
+          "selector": "#resume-upload-input",
+          "value": "uploaded"
+        },
+        {
+          "selector": "input[name=\"urls[LinkedIn]\"]",
+          "value": "https://www.linkedin.com/in/example"
+        },
+        {
+          "selector": "input[name=\"urls[GitHub]\"]",
+          "value": "https://github.com/example"
+        },
+        {
+          "selector": "input[name=\"cards[11111111-aaaa-4bbb-8ccc-000000000002][field0]\"]",
+          "value": "No"
+        },
+        {
+          "selector": "textarea[name=\"cards[11111111-aaaa-4bbb-8ccc-000000000003][field0]\"]",
+          "value": "Robotics backends",
+          "contains": true
+        },
+        {
+          "selector": "input[name=\"cards[11111111-aaaa-4bbb-8ccc-000000000001][field0]\"]",
+          "value": ""
+        },
+        {
+          "selector": "select[name=\"eeo[gender]\"]",
+          "value": ""
+        }
+      ],
+      "missing": [
+        "Are you legally authorized to work in the United States?"
+      ],
+      "min_score": 1.0
+    },
+    {
+      "name": "Career site with traps (general filler)",
+      "fixture": "tests/forms/company_tricky.html",
+      "kind": "general",
+      "company": "Acme",
+      "plan": [
+        {
+          "label": "Full name",
+          "selector": "#full_name",
+          "type": "text",
+          "field_key": "full_name",
+          "required": true
+        },
+        {
+          "label": "Email",
+          "selector": "#email",
+          "type": "email",
+          "field_key": "email",
+          "required": true
+        },
+        {
+          "label": "Mobile number",
+          "selector": "#phone",
+          "type": "tel",
+          "field_key": "phone",
+          "required": true
+        },
+        {
+          "label": "Resume / CV",
+          "selector": "#resume",
+          "type": "file",
+          "field_key": "resume_file",
+          "required": true
+        },
+        {
+          "label": "Notice period",
+          "selector": "#notice",
+          "type": "select",
+          "field_key": "notice_period_days",
+          "required": true,
+          "options": [
+            "Immediate",
+            "15 days",
+            "1 Month",
+            "2 Months",
+            "3 Months",
+            "More than 3 months"
+          ]
+        },
+        {
+          "label": "Total experience",
+          "selector": "#exp",
+          "type": "select",
+          "field_key": "experience_years",
+          "required": true,
+          "options": [
+            "0-2 years",
+            "3-5 years",
+            "5-8 years",
+            "8+ years"
+          ]
+        },
+        {
+          "label": "Are you authorised to work in India?",
+          "selector": "input[name=\"auth\"]",
+          "type": "radio",
+          "field_key": "authorized_to_work",
+          "required": true,
+          "options": [
+            "Yes, I am authorised to work in India",
+            "No"
+          ]
+        },
+        {
+          "label": "Expected salary per annum (INR)",
+          "selector": "#salary",
+          "type": "text",
+          "field_key": "expected_ctc_lpa",
+          "required": true
+        },
+        {
+          "label": "Gender",
+          "selector": "#gender",
+          "type": "select",
+          "field_key": "gender",
+          "placeholder": "Male",
+          "options": [
+            "Male",
+            "Female",
+            "Prefer not to say"
+          ]
+        },
+        {
+          "label": "Why do you want to join Acme?",
+          "selector": "#why",
+          "type": "textarea",
+          "field_key": "why_join",
+          "required": true
+        },
+        {
+          "label": "I confirm the information above is true and complete",
+          "selector": "#declare",
+          "type": "checkbox",
+          "field_key": "declaration",
+          "db_value": "Yes",
+          "required": true
+        }
+      ],
+      "expected": [
+        {
+          "selector": "#full_name",
+          "value": "Archit Aggarwal"
+        },
+        {
+          "selector": "#email",
+          "value": "archit@example.com"
+        },
+        {
+          "selector": "#phone",
+          "value": "+91 98765 43210"
+        },
+        {
+          "selector": "#resume",
+          "value": "uploaded"
+        },
+        {
+          "selector": "#notice",
+          "value": "1 Month"
+        },
+        {
+          "selector": "#exp",
+          "value": "3-5 years"
+        },
+        {
+          "selector": "#auth_y",
+          "value": "Yes, I am authorised to work in India"
+        },
+        {
+          "selector": "#salary",
+          "value": "1800000"
+        },
+        {
+          "selector": "#gender",
+          "value": ""
+        },
+        {
+          "selector": "#why",
+          "value": ""
+        },
+        {
+          "selector": "#declare",
+          "value": "checked"
+        }
+      ],
+      "missing": [
+        "Why do you want to join Acme?"
+      ],
+      "min_score": 1.0
+    },
+    {
+      "name": "Workday My Information (general filler, experimental)",
+      "fixture": "tests/forms/workday_my_information.html",
+      "kind": "general",
+      "company": "Globex",
+      "answers": {
+        "Phone Device Type": "Mobile",
+        "How did you hear about us?": "LinkedIn"
+      },
+      "plan": [
+        {
+          "label": "First Name",
+          "selector": "#wd-fn",
+          "type": "text",
+          "field_key": "first_name",
+          "required": true
+        },
+        {
+          "label": "Last Name",
+          "selector": "#wd-ln",
+          "type": "text",
+          "field_key": "last_name",
+          "required": true
+        },
+        {
+          "label": "Email Address",
+          "selector": "#wd-em",
+          "type": "email",
+          "field_key": "email",
+          "required": true
+        },
+        {
+          "label": "Phone Device Type",
+          "selector": "#wd-pt",
+          "type": "select",
+          "field_key": "phone_device_type",
+          "required": true
+        },
+        {
+          "label": "Phone Number",
+          "selector": "#wd-ph",
+          "type": "tel",
+          "field_key": "phone",
+          "required": true
+        },
+        {
+          "label": "City",
+          "selector": "#wd-city",
+          "type": "text",
+          "field_key": "location_city",
+          "required": true
+        },
+        {
+          "label": "How Did You Hear About Us?",
+          "selector": "#wd-src",
+          "type": "select",
+          "field_key": "source",
+          "required": true
+        },
+        {
+          "label": "What is your notice period?",
+          "selector": "#wd-np",
+          "type": "select",
+          "field_key": "notice_period_days",
+          "required": true
+        },
+        {
+          "label": "Are you legally authorized to work in India?",
+          "selector": "#wd-au",
+          "type": "select",
+          "field_key": "authorized_to_work",
+          "required": true
+        },
+        {
+          "label": "Please select your veteran status",
+          "selector": "#wd-vet",
+          "type": "select",
+          "field_key": "veteran_status",
+          "placeholder": "I am not a veteran"
+        }
+      ],
+      "expected": [
+        {
+          "selector": "#wd-fn",
+          "value": "Archit"
+        },
+        {
+          "selector": "#wd-ln",
+          "value": "Aggarwal"
+        },
+        {
+          "selector": "#wd-em",
+          "value": "archit@example.com"
+        },
+        {
+          "selector": "#wd-pt",
+          "value": "Mobile"
+        },
+        {
+          "selector": "#wd-ph",
+          "value": "9876543210"
+        },
+        {
+          "selector": "#wd-city",
+          "value": "Bengaluru"
+        },
+        {
+          "selector": "#wd-src",
+          "value": "LinkedIn"
+        },
+        {
+          "selector": "#wd-np",
+          "value": "Within 30 days"
+        },
+        {
+          "selector": "#wd-au",
+          "value": "Yes"
+        },
+        {
+          "selector": "#wd-vet",
+          "value": ""
+        }
+      ],
+      "min_score": 1.0
+    }
+  ]
+}

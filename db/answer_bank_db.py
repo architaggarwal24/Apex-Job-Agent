@@ -159,11 +159,15 @@ def company_tokens_raw(text) -> list[str]:
 PROFILE_QUESTIONS: dict[str, tuple[str, ...]] = {
     "notice_period_label":  ("Notice period", "How soon can you join", "When can you join",
                              "Availability to join", "Joining time"),
-    "notice_period_days":   ("Notice period in days", "Notice period (days)", "Serving notice period days"),
+    # The months / weeks / rupee wordings are answered in that unit (applier/convert.convert_for_label).
+    "notice_period_days":   ("Notice period in days", "Notice period (days)", "Serving notice period days",
+                             "Notice period in months", "Notice period (months)", "Notice period in weeks"),
     "current_ctc_lpa":      ("Current CTC", "Current CTC (LPA)", "Current salary", "Present CTC",
-                             "Current annual salary", "Current annual CTC"),
+                             "Current annual salary", "Current annual CTC", "Current CTC in INR",
+                             "Current salary in INR", "Current annual salary in INR"),
     "expected_ctc_lpa":     ("Expected CTC", "Expected CTC (LPA)", "Expected salary",
-                             "Salary expectation", "Desired CTC", "Expected annual salary"),
+                             "Salary expectation", "Desired CTC", "Expected annual salary", "Expected CTC in INR",
+                             "Expected salary in INR", "Expected annual salary in INR"),
     "current_ctc_monthly":  ("Current monthly salary", "Current CTC monthly", "Current monthly CTC"),
     "expected_ctc_monthly": ("Expected monthly salary", "Expected CTC monthly", "Expected monthly CTC"),
     "willing_to_relocate":  ("Willing to relocate", "Are you willing to relocate",

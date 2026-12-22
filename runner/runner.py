@@ -1,20 +1,18 @@
 # runner/runner.py
 """
-runner/runner.py — the RUNNER: the program that does an application's browser work
-on YOUR computer, in YOUR browser profile, for the server's runner endpoints
-(server/routes/runner.py, served by applier/runner_hub.py).
+runner/runner.py — the RUNNER: the part of the app that does an application's browser
+work, on this computer, in a browser window you can watch. The engine runs one per
+account (applier/local_runner.py), straight on the RunnerHub (applier/runner_hub.py).
 
-    python runner.py --server https://apex.example.com --token apxr_... [--profile-dir PATH]
-
-THE LOOP. claim a task (a long poll) -> download the resume -> open the browser
-you picked in Settings (an Apex profile of its own) in a VISIBLE window -> run the same form code the server would have run
-(applier/universal.py, applier/adapters/ - nothing is copied) -> stream the step
-events -> upload the screenshots -> post the result -> claim the next. Ctrl+C stops it.
+THE LOOP. claim a task (a long poll) -> read the resume -> open the browser you picked
+in Settings (an Apex profile of its own) in a VISIBLE window -> run the form code
+(applier/universal.py, applier/adapters/) -> report the step events -> hand over the
+screenshots -> report the result -> claim the next.
 
 THE BROWSER AGENT. When Settings has it on (Settings → AI model → Browser agent; the task
 says so) and browser-use is installed here, a pass is done by the agent (runner/agent.py):
 it drives this same browser over a local debugging port, thinks with the AI model through
-the server (Backend.agent_chat - the key stays on the server), never presses the final
+the app (Backend.agent_chat - the key stays in the app's settings), never presses the final
 Submit itself, and reports every field it filled. If it cannot be used or gives up, the
 built-in form code below runs instead, as before, with a note on the timeline.
 
@@ -22,114 +20,72 @@ TABS KEPT OPEN FOR YOU. When the agent has filled a form and its final Submit is
 the tab stays open (at most MAX_OPEN_TABS; with that many waiting the runner only takes
 Submit tasks) with a green bar: approve it in Apex - the runner then presses that same
 Submit in that same tab (or, if you changed answers in review, the agent checks the form
-over first) - or press Submit there yourself: the runner notices and tells the server,
-which marks it applied (POST /api/runner/tab). A tab older than TAB_MAX_AGE is closed;
+over first) - or press Submit there yourself: the runner notices and tells the task queue,
+which marks it applied (RunnerHub.tab). A tab older than TAB_MAX_AGE is closed;
 approving then fills the form again. The browser stays open while any tab waits.
 
 YOUR LOGINS. The Apex profile starts logged out. The "Bring my logins" browser extension
-(runner/extension/) copies the job sites' login cookies from your everyday browser to this
-runner (runner/bridge.py, 127.0.0.1 only, paired once with the code printed at start); they
+(runner/extension/) copies the job sites' login cookies from your everyday browser to the
+app (runner/bridge.py, 127.0.0.1 only, paired once with the code shown in Settings); they
 go into the Apex profile when it is open, and wait (in a 0600 file) until it is. They never
-go to the server.
+leave this computer.
 
 THE BACKEND SEAM. The loop talks to a Backend (claim / events / screenshot / result /
-resume) and never to HTTP or a database directly:
-
-    HttpBackend    the server over HTTP - what `python runner.py` uses
-    LocalBackend   a RunnerHub on this computer's own database, no network
-
-so the loop is the same whichever it is given. applier/session.py (the Orchestrator)
-is untouched: the server still decides what to do with a result (finish_pass); this
-file only does the browser part, as the server's own ServerExecutor does.
-
-WHAT NEVER LEAVES THIS COMPUTER. Your site logins live in the browser profile and
-are used only by that browser: the runner never reads, forwards or posts a cookie or
-a password. Every request carries the bearer token and nothing else - no cookies are
-accepted or sent, redirects are not followed (so the token cannot be handed to
-another host), and the token is never logged. What is sent is what the server asked
-for: step events, screenshots, and the result (what the form held, what it could not
-answer).
+resume) and never to the database directly: LocalBackend is the RunnerHub in this process;
+the tests give it fakes.
 
 WHEN THINGS GO WRONG
-  * the server is down or erroring: the runner waits (2, 5, 10, 30, 60 s...) and
-    tries again; progress events are kept and sent later; a result is retried for a
-    few minutes. A token the server refuses (401) stops the runner.
-  * a CAPTCHA or a login wall: the form code reports it; the runner brings the
-    browser window forward, tells the server it is waiting for you (a timeline
-    step), keeps the task alive, and when the page is clear runs the pass again - up
-    to MAX_PAUSES times, HUMAN_WAIT_SECONDS each. Past that the original failure is
-    reported and the application is parked for you, as ever.
-  * the server re-queues or cancels the task while it runs (409/404): the runner
-    drops it - the server already has it elsewhere.
-  * Ctrl+C: the heartbeat stops, the browser window closes, the temporary resume file
-    is deleted and NO result is posted. That is deliberate: a pass that was cut off
-    may or may not have clicked Submit, so only the server's own rules (an apply or
-    refill task is re-queued when its lease runs out; a Submit is never re-run, the
-    application waits for you to check) may decide what happens next.
+  * a CAPTCHA or a login wall: the form code reports it; the runner brings the browser
+    window forward, says on the application's timeline that it is waiting for you, keeps
+    the task alive, and when the page is clear runs the pass again - up to MAX_PAUSES
+    times, HUMAN_WAIT_SECONDS each. Past that the original failure is reported and the
+    application is parked for you, as ever.
+  * the task is re-queued or cancelled while it runs (TaskGone): it is dropped.
+  * the app closes mid-pass: the window closes, the temporary resume file is deleted
+    and NO result is reported. A pass that was cut off may or may not have clicked
+    Submit, so only the hub's own rules (an apply or refill task is re-queued when its
+    lease runs out; a Submit is never re-run, the application waits for you to check)
+    decide what happens next.
 
 WHICH BROWSER. Settings → Applying → Where it runs picks it (default, Chrome, Edge,
-Opera, Brave, Dia, Comet or a program you name); every claim answer says which. The
-runner tells the server what it found here (POST /api/runner/hello: the picker's
-browsers that are installed, the system default, whether the program you named is
-Chromium-based - runner/browsers.py) whenever that choice changes. Each browser gets
-an Apex profile of its own under ~/.apex_runner/profiles/ (Chrome 136+ will not be
-automated on your everyday profile); one that is missing, cannot be driven or will
-not open falls back - to your default, another installed one, or the built-in
-Chromium - with a note on the application's timeline.
-
-NEEDS ON THIS COMPUTER. The project's own modules (it is run from a checkout), a
-Chromium-based browser (or Playwright's own), and - only for a form no site adapter handles - the
-LLM the universal filler uses, which is whatever THIS computer's .env / settings
-configure: the server never sends an API key. An OPERA_EXECUTABLE_PATH in this
-computer's .env is honoured, as everywhere else in the project.
-
-KNOWN LIMITS. The task carries no per-application "confirm this saved answer" state
-and the protocol has no way to say a once-only saved answer was used, so those two
-behave as the server's runner protocol defines them (a suggestion to confirm comes
-back as an ordinary question; a once-only answer is still in the bank afterwards).
+Opera, Brave, Dia, Comet or a program you name). The runner reports what it found here
+(RunnerHub.hello: the picker's browsers that are installed, the system default, whether
+the program you named is Chromium-based - runner/browsers.py) whenever that choice
+changes. Each browser gets an Apex profile of its own (Chrome 136+ will not be automated
+on your everyday profile); one that is missing, cannot be driven or will not open falls
+back - to your default, another installed one, or the built-in Chromium - with a note on
+the application's timeline.
 """
 
-import argparse
 import hashlib
 import logging
 import os
 import re
-import sys
 import tempfile
 import threading
 import time
 from abc import ABC, abstractmethod
 from contextlib import ExitStack, contextmanager
-from http.cookiejar import DefaultCookiePolicy
 from pathlib import Path
-from urllib.parse import urlsplit
 
-ROOT = Path(__file__).resolve().parent.parent
-if str(ROOT) not in sys.path:                  # run as `python runner.py` from anywhere in a checkout
-    sys.path.insert(0, str(ROOT))
-
-import requests                                                              # noqa: E402  (in requirements.txt)
-from requests.auth import AuthBase                                           # noqa: E402
-
-from applier import failures                                                 # noqa: E402
-from applier.answers import AnswerContext, MemoryState                       # noqa: E402
-from applier.executors import BrowserLaunchError                             # noqa: E402
-from applier.runner_hub import (MAX_EVENTS_PER_REQUEST, MAX_MISSING, MAX_REVIEW_FIELDS,   # noqa: E402
+from applier import failures
+from applier.answers import AnswerContext, MemoryState
+from applier.runner_hub import (MAX_EVENTS_PER_REQUEST, MAX_MISSING, MAX_REVIEW_FIELDS,
                                 RunnerError as WireError, validate_png)
-from applier.site_type import SITE_TYPES                                     # noqa: E402
-from core.browser import detect_captcha, is_login_wall                       # noqa: E402
-from core.config import cfg                                                  # noqa: E402
-from db.answer_bank_db import (FUZZY_THRESHOLD, compatible, normalize_company,   # noqa: E402
+from applier.site_type import SITE_TYPES
+from core.browser import detect_captcha, is_login_wall
+from core.config import cfg
+from db.answer_bank_db import (FUZZY_THRESHOLD, compatible, normalize_company,
                                normalize_question, profile_entries, similarity)
-from db.runner_db import LEASE_SECONDS, MAX_SCREENSHOTS_PER_TASK             # noqa: E402
+from db.runner_db import LEASE_SECONDS, MAX_SCREENSHOTS_PER_TASK
 
 logger = logging.getLogger("runner")
 
 KINDS = ("apply", "refill", "submit")
 
-CLAIM_WAIT         = 25                      # seconds the server may hold a claim (it never holds longer)
+CLAIM_WAIT         = 25                      # seconds the task queue may hold a claim (it never holds longer)
 MIN_POLL_SECONDS   = 1.0                     # an empty claim that came back faster than this is not hammered
-RETRY_DELAYS       = (2, 5, 10, 30, 60)      # after a failed call to the server; the last one repeats
+RETRY_DELAYS       = (2, 5, 10, 30, 60)      # after a failed call to the task queue; the last one repeats
 SEND_RETRY_SECONDS = 300                     # how long a result / screenshot / resume is retried in all
 HEARTBEAT_SECONDS  = LEASE_SECONDS // 4      # the lease is 120 s; renew well inside it
 HUMAN_WAIT_SECONDS = 600                     # how long one CAPTCHA / login may take you
@@ -138,6 +94,19 @@ MAX_PAUSES         = 3
 
 EXIT_OK, EXIT_AUTH, EXIT_BROWSER = 0, 2, 3
 DEFAULT_PROFILE = Path.home() / ".apex_runner" / "profile"
+
+
+def launch_error(original: BaseException) -> str:
+    """How a browser that would not open is reported. A bare exception (a TimeoutError with
+    no message) is named, so it is still classified by what it was."""
+    return f"Browser launch failed: {original}" if str(original) else f"Browser launch failed: {type(original).__name__}"
+
+
+class BrowserLaunchError(Exception):
+    """The browser could not be opened. `original` is the underlying error."""
+    def __init__(self, original: Exception):
+        self.original = original
+        super().__init__(str(original))
 
 # What core/browser.py's launch_browser keeps alive for a real profile (sessions, extensions, sync).
 # Playwright's --no-first-run stays: every Apex profile starts new, and a browser's first-run
@@ -160,7 +129,7 @@ SUBMIT_SETTLE = 30                           # seconds to wait for the site's an
 # ── errors the loop understands ───────────────────────────────────
 
 class BackendError(Exception):
-    """A call to the server failed. `status` is the HTTP status, None when it could not be reached."""
+    """A call to the task queue failed. `status` is an HTTP-style status, None when it could not be reached."""
     def __init__(self, message: str, status: int | None = None):
         super().__init__(message)
         self.status = status
@@ -171,7 +140,7 @@ class Unavailable(BackendError):
 
 
 class Unauthorized(BackendError):
-    """401: the token is wrong or revoked. Trying again will not help."""
+    """401: this worker's runner row was revoked. Trying again will not help."""
 
 
 class TaskGone(BackendError):
@@ -184,7 +153,7 @@ class Rejected(BackendError):
 
 def error_for(status: int, message: str, *, throttled_is_transient: bool = False) -> BackendError:
     """The BackendError for an HTTP status. A 429 on a claim means another poll of this
-    token is still open (a runner just restarted): transient. On any other call it is a limit."""
+    row is still open (a runner just restarted): transient. On any other call it is a limit."""
     if status == 401:
         return Unauthorized(message, status)
     if status in (404, 409):
@@ -197,7 +166,7 @@ def error_for(status: int, message: str, *, throttled_is_transient: bool = False
 # ── the backend seam ──────────────────────────────────────────────
 
 class Backend(ABC):
-    """What the loop needs from the server. Every method raises a BackendError subclass."""
+    """What the loop needs from the task queue (applier/runner_hub.py). Every method raises a BackendError subclass."""
 
     @abstractmethod
     def claim(self, wait: float, kinds=None) -> dict | None:
@@ -223,142 +192,20 @@ class Backend(ABC):
     config: dict | None = None             # which browser to open, as the last claim / hello said
 
     def hello(self, report: dict) -> None:
-        """Tell the server which browsers this computer has (sets `config`). A backend without it ignores it."""
+        """Tell Apex which browsers this computer has (sets `config`). A backend without it ignores it."""
 
     def agent_chat(self, task_id: str):
-        """The browser agent's AI model for this task (browser-use ChatOpenAI pointed at the server), or None."""
+        """The browser agent's AI model for this task (browser-use ChatOpenAI routed through the task's AI budget), or None."""
         return None
 
     def tab(self, job_id: str, event: str) -> None:
         """What became of a tab a filled form waits in: kept | submitted | closed | expired."""
 
 
-class _Bearer(AuthBase):
-    """The Authorization header, set here (not in `headers`) so a ~/.netrc entry can never replace it."""
-    def __init__(self, token: str):
-        self._token = token
-
-    def __call__(self, request):
-        request.headers["Authorization"] = f"Bearer {self._token}"
-        return request
-
-    def __repr__(self):
-        return "<bearer token>"
-
-
-class HttpBackend(Backend):
-    """The server over HTTP (the routes in server/routes/runner.py)."""
-
-    def __init__(self, server: str, token: str, *, session=None):
-        parts = urlsplit((server or "").strip())
-        if parts.scheme not in ("http", "https") or not parts.netloc:
-            raise ValueError("--server must be an address like https://apex.example.com")
-        if not token or not token.strip():
-            raise ValueError("--token is empty")
-        self.base = f"{parts.scheme}://{parts.netloc}{parts.path.rstrip('/')}"
-        self.secure = parts.scheme == "https" or (parts.hostname or "") in ("localhost", "127.0.0.1", "::1")
-        self._session = session or requests.Session()
-        self._session.auth = _Bearer(token.strip())
-        self._token = token.strip()                 # for the agent's AI calls only (agent_chat); never logged
-        self._session.cookies.set_policy(DefaultCookiePolicy(allowed_domains=[]))     # no cookie, either way
-        self._lock = threading.Lock()                # the heartbeat and the pass share one connection pool
-
-    def _call(self, method: str, path: str, *, timeout, claim: bool = False, **kw):
-        try:
-            with self._lock:
-                r = self._session.request(method, self.base + path, timeout=timeout, allow_redirects=False, **kw)
-        except requests.RequestException as e:
-            raise Unavailable(f"could not reach the server: {type(e).__name__}: {str(e)[:150]}") from None
-        if r.status_code >= 300:
-            raise error_for(r.status_code, self._detail(r), throttled_is_transient=claim)
-        return r
-
-    @staticmethod
-    def _detail(r) -> str:
-        try:
-            detail = r.json().get("detail")
-            if isinstance(detail, str) and detail:
-                return f"{r.status_code}: {detail[:200]}"
-        except Exception:
-            pass
-        return f"HTTP {r.status_code}"
-
-    @staticmethod
-    def _json(r) -> dict:
-        try:
-            body = r.json()
-        except ValueError:
-            body = None
-        if not isinstance(body, dict):
-            raise Unavailable("the server's answer was not what the runner protocol says (a proxy page?)", r.status_code)
-        return body
-
-    @staticmethod
-    def _interruptible(fn):
-        """fn() on a helper thread, waited for in short slices. A blocking socket read is not
-        interrupted by Ctrl+C on Windows - the key press is only noticed when the read returns,
-        up to 25 s later - so the long poll is waited for in quarter-second slices instead and
-        Ctrl+C acts at once everywhere. If it does, the helper (a daemon) is left to finish alone."""
-        box, done = {}, threading.Event()
-
-        def work():
-            try:
-                box["value"] = fn()
-            except BaseException as e:                      # handed back to the caller's thread below
-                box["error"] = e
-            finally:
-                done.set()
-        threading.Thread(target=work, daemon=True, name="runner-claim").start()
-        while not done.wait(0.25):
-            pass
-        if "error" in box:
-            raise box["error"]
-        return box["value"]
-
-    def claim(self, wait: float, kinds=None):
-        body = {"wait": wait, **({"kinds": list(kinds)} if kinds else {})}
-        r = self._interruptible(lambda: self._call("POST", "/api/runner/claim", json=body,
-                                                   timeout=(10, wait + 20), claim=True))
-        body = self._json(r)
-        if isinstance(body.get("browser"), dict):
-            self.config = body["browser"]
-        task = body.get("task")
-        if task is not None and not isinstance(task, dict):
-            raise Unavailable("the server sent a task in a shape the runner does not understand", r.status_code)
-        return task
-
-    def events(self, task_id: str, events: list) -> None:
-        self._call("POST", f"/api/runner/{task_id}/events", json={"events": events}, timeout=30)
-
-    def screenshot(self, task_id: str, png: bytes, label: str) -> None:
-        self._call("POST", f"/api/runner/{task_id}/screenshot", timeout=60,
-                   files={"file": ("screenshot.png", png, "image/png")}, data={"label": label})
-
-    def result(self, task_id: str, body: dict) -> dict:
-        return self._json(self._call("POST", f"/api/runner/{task_id}/result", json=body, timeout=60))
-
-    def resume(self, task_id: str) -> bytes:
-        return self._call("GET", f"/api/runner/{task_id}/resume", timeout=120).content
-
-    def agent_chat(self, task_id: str):
-        from browser_use.llm.openai.chat import ChatOpenAI
-        return ChatOpenAI(model="apex-agent", base_url=f"{self.base}/api/runner/llm", api_key=self._token,
-                          default_headers={"X-Apex-Task": task_id}, max_retries=1, timeout=180, temperature=0.2,
-                          frequency_penalty=None)
-
-    def tab(self, job_id: str, event: str) -> None:
-        self._call("POST", "/api/runner/tab", json={"job_id": job_id, "event": event}, timeout=30)
-
-    def hello(self, report: dict) -> None:
-        body = self._json(self._call("POST", "/api/runner/hello", json={"report": report}, timeout=30))
-        if isinstance(body.get("browser"), dict):
-            self.config = body["browser"]
-
-
 class LocalBackend(Backend):
     """The same calls made straight on a RunnerHub (applier/runner_hub.py) over this
     computer's own database: for a runner on the machine that holds it, and so the loop
-    can be run against the real server-side code without a network."""
+    runs straight on the real RunnerHub, without a network."""
 
     def __init__(self, hub, token_id: int):
         self.hub, self.token_id = hub, token_id
@@ -382,7 +229,7 @@ class LocalBackend(Backend):
         self._call(lambda token_id, j, e: self.hub.tab(token_id, j, e, "your computer"), job_id, event)
 
     def agent_chat(self, task_id: str):
-        """The same client as over HTTP, its requests answered by the hub in this process."""
+        """An OpenAI-style client for browser-use whose requests the hub answers in this process."""
         import json as _json
 
         import httpx
@@ -412,7 +259,7 @@ class LocalBackend(Backend):
         return self._call(self.hub.resume, task_id)[1]
 
 
-# ── what goes over the wire (shaped so the server accepts it) ─────
+# ── what the runner reports (shaped so the RunnerHub accepts it) ─────
 
 _STEP_CODE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 _DATA_KEY  = re.compile(r"^[a-z][a-z0-9_]{0,29}$")
@@ -423,7 +270,7 @@ def clip(value, limit: int) -> str:
 
 
 def to_wire(event: str, data) -> dict | None:
-    """An event from the form code as the server's protocol has it, or None to keep it
+    """An event from the form code as the RunnerHub takes it, or None to keep it
     here. The form code's "log" lines stay on this computer; a step or the site type goes."""
     if event == "site_type":
         return {"event": "site_type", "data": data} if data in SITE_TYPES else None
@@ -441,7 +288,7 @@ def to_wire(event: str, data) -> dict | None:
 def result_body(result: dict) -> dict:
     """A pass's result dict as the body of POST /result: success, error, the questions it
     could not answer, the review snapshot. Lengths and counts are kept inside what the
-    server accepts (it refuses the WHOLE report for one over-long value)."""
+    RunnerHub accepts (it refuses the WHOLE report for one over-long value)."""
     body = {"success": bool(result.get("success")), "error": clip(result.get("error"), 1000)}
     missing = []
     for f in list(result.get("missing_fields") or [])[:MAX_MISSING]:
@@ -462,7 +309,7 @@ def result_body(result: dict) -> dict:
     return body
 
 
-# ── the answer bank, as the server sent it ────────────────────────
+# ── the answer bank, as the task brought it ────────────────────────
 
 class PayloadBank:
     """The answer bank as the task carried it (answers.bank): read-only, in memory. It
@@ -667,9 +514,9 @@ def live_page(ctx):
 # ── reporting while a task runs ───────────────────────────────────
 
 class Reporter:
-    """Streams a task's step events to the server. `emit` is what the form code calls. An
-    event the server cannot take right now (it is down) is kept and goes out with the next
-    one; a task the server no longer lets us have (404/409) sets `gone` and the rest is dropped."""
+    """Streams a task's step events to the RunnerHub. `emit` is what the form code calls. An
+    event the RunnerHub cannot take right now is kept and goes out with the next
+    one; a task the RunnerHub no longer lets us have (404/409) sets `gone` and the rest is dropped."""
 
     MAX_PENDING = 200
 
@@ -701,18 +548,18 @@ class Reporter:
                     self._pending.clear()
                     return
                 except Unavailable as e:
-                    logger.warning("Could not send progress to the server (%s); it will be sent later", e)
+                    logger.warning("Could not record progress (%s); it will be sent later", e)
                     return
                 except Unauthorized:
                     raise
                 except BackendError as e:
-                    logger.warning("The server refused some progress events (%s); dropped", e)
+                    logger.warning("Some progress events were refused (%s); dropped", e)
                 del self._pending[:len(batch)]
 
 
 class Heartbeat(threading.Thread):
     """Keeps a task's lease alive while a pass is busy (an LLM call, a slow page, you
-    solving a CAPTCHA): the server re-queues a task whose runner has been silent for
+    solving a CAPTCHA): the RunnerHub re-queues a task whose runner has been silent for
     LEASE_SECONDS, and an empty batch of events is the quiet way to say "still here"."""
 
     def __init__(self, backend: Backend, task_id: str, interval: float, gone: threading.Event):
@@ -728,7 +575,7 @@ class Heartbeat(threading.Thread):
                 self._gone.set()
                 return
             except BackendError:
-                continue                  # a server that is down is the main thread's business; try again next beat
+                continue                  # a failing call is the main thread's business; try again next beat
 
     def stop(self):
         self._done.set()
@@ -753,7 +600,7 @@ class Runner:
         `chooser`, which opens the browser Settings picked and reports what this
         computer has. The rest is for tests."""
         self.backend, self.browser, self.chooser, self.agent, self.bridge = backend, browser, chooser, agent, bridge
-        self._reported = None                  # the browser config the server last heard this computer's report for
+        self._reported = None                  # the browser config Apex last heard this computer's report for
         self._open = None                      # {"stack", "ctx"}: the browser, kept open while a tab waits for you
         self._held: dict = {}                  # job_id -> {"page", "since", "files" (ExitStack: the resume it uploaded), "label"}
         self.run_pass = run_pass_fn or run_pass
@@ -780,29 +627,29 @@ class Runner:
                 try:
                     self._watch_tabs()
                 except Unauthorized as e:
-                    logger.error("The server refused this runner's token (%s); stopping.", e)
+                    logger.error("This browser worker's runner row was revoked (%s); stopping.", e)
                     return EXIT_AUTH
                 full = len(self._held) >= MAX_OPEN_TABS
                 try:
                     wait = HELD_POLL if self._held else CLAIM_WAIT
                     payload = self.backend.claim(wait, ["submit"]) if full else self.backend.claim(wait)
                 except Unauthorized as e:
-                    logger.error("The server refused this runner's token (%s). It was revoked or is wrong: "
-                                 "make a new one and start the runner again.", e)
+                    logger.error("This browser worker's runner row was revoked (%s); "
+                                 "Apex starts a new one shortly.", e)
                     return EXIT_AUTH
                 except BackendError as e:
                     delay = self.retry_delays[min(down, len(self.retry_delays) - 1)]
                     down += 1
-                    logger.warning("Cannot get work from the server (%s); trying again in %s s", e, delay)
+                    logger.warning("Cannot get work from the task queue (%s); trying again in %s s", e, delay)
                     self.sleep(delay)
                     continue
                 if down:
-                    logger.info("The server answers again")
+                    logger.info("The task queue answers again")
                 down = 0
                 try:
                     self._report_browsers()
                 except Unauthorized as e:
-                    logger.error("The server refused this runner's token (%s); stopping.", e)
+                    logger.error("This browser worker's runner row was revoked (%s); stopping.", e)
                     return EXIT_AUTH
                 if payload is None:
                     if time.monotonic() - started < MIN_POLL_SECONDS:
@@ -811,7 +658,7 @@ class Runner:
                 try:
                     self._handle(payload)
                 except Unauthorized as e:
-                    logger.error("The server refused this runner's token (%s); stopping.", e)
+                    logger.error("This browser worker's runner row was revoked (%s); stopping.", e)
                     return EXIT_AUTH
                 except Exception:
                     logger.exception("The runner hit a problem with a task and went on")
@@ -823,7 +670,7 @@ class Runner:
             self._close_all()
 
     def _report_browsers(self):
-        """Tell the server which browsers are here - once, and again when the choice in
+        """Tell Apex which browsers are here - once, and again when the choice in
         Settings changes (a program you name is checked then). A failure is tried next time."""
         if self.chooser is None:
             return
@@ -835,7 +682,7 @@ class Runner:
         except Unauthorized:
             raise
         except BackendError as e:
-            logger.warning("Could not tell the server which browsers this computer has (%s); trying again later", e)
+            logger.warning("Could not tell Apex which browsers this computer has (%s); trying again later", e)
             return
         self._reported = config
         if isinstance(self.backend.config, dict) and self.backend.config != config:
@@ -846,7 +693,7 @@ class Runner:
     def _handle(self, payload):
         task_id, kind, app = payload.get("task_id"), payload.get("kind"), payload.get("application")
         if not (isinstance(task_id, str) and task_id and kind in KINDS and isinstance(app, dict)):
-            logger.error("The server sent a task in a shape this runner does not understand; ignoring it")
+            logger.error("A task came in a shape this runner does not understand; ignoring it")
             return
         logger.info("Task %s: %s %s at %s", task_id[:8], kind, app.get("title") or "a job", app.get("company") or "?")
         gone = threading.Event()
@@ -855,18 +702,18 @@ class Runner:
         beat.start()
         try:
             try:
-                reporter.emit("step", {"step": "runner_started", "message": f"Your runner started the {kind} pass",
+                reporter.emit("step", {"step": "runner_started", "message": f"The browser worker started the {kind} pass",
                                        "kind": kind})
                 result = self._run_task(payload, kind, app, reporter, gone)
             except _TaskFailed as e:
                 result = {"success": False, "error": str(e)}
             except BrowserLaunchError as e:
                 logger.error("The browser could not be opened: %s. Close any other window that uses this "
-                             "profile, then start the runner again.", e.original)
-                result = {"success": False, "error": f"Browser launch failed: {e.original}"}
+                             "profile; Apex tries again shortly.", e.original)
+                result = {"success": False, "error": launch_error(e.original)}
                 self.stop(EXIT_BROWSER)
             if gone.is_set():
-                logger.warning("Task %s is no longer this runner's (the server re-queued or cancelled it); dropped",
+                logger.warning("Task %s is no longer this runner's (it was re-queued or cancelled); dropped",
                                task_id[:8])
                 return
             self._upload_screenshots(task_id, app, result, reporter, gone)
@@ -880,7 +727,7 @@ class Runner:
         except TaskGone:
             logger.warning("Task %s is no longer this runner's; dropped", task_id[:8])
         except Unavailable as e:
-            logger.error("Giving up on task %s: the server stayed unreachable (%s). It will re-queue the task "
+            logger.error("Giving up on task %s: the task queue stayed unavailable (%s). It will re-queue the task "
                          "when its lease runs out.", task_id[:8], e)
         finally:
             beat.stop()
@@ -1013,7 +860,7 @@ class Runner:
         except Unauthorized:
             raise
         except BackendError as e:
-            logger.warning("Could not tell the server the tab is kept (%s)", e)
+            logger.warning("Could not record that the tab is kept (%s)", e)
 
     def _watch_tabs(self):
         """Between polls: a tab you closed, one that waited too long, or one you pressed Submit in."""
@@ -1035,7 +882,7 @@ class Runner:
             if event != "closed":
                 self._close_page(page)
             h["files"].close()
-            logger.info("Application %s: tab %s", job_id[:8], {"submitted": "- you pressed Submit; telling the server",
+            logger.info("Application %s: tab %s", job_id[:8], {"submitted": "- you pressed Submit; recording it",
                                                               "expired": "closed after waiting too long",
                                                               "closed": "closed"}[event])
             try:
@@ -1043,7 +890,7 @@ class Runner:
             except Unauthorized:
                 raise
             except BackendError as e:
-                logger.warning("Could not tell the server about the tab of %s (%s)", job_id[:8], e)
+                logger.warning("Could not record the tab of %s (%s)", job_id[:8], e)
         self._close_browser_if_idle()
 
     def _submit_in_tab(self, waiting, job, payload, params, reporter, stack):
@@ -1129,7 +976,7 @@ class Runner:
             except Exception as e:
                 llm, why = None, f"its AI model could not be reached ({type(e).__name__})"
             if llm is None and why is None:
-                why = "this runner cannot reach the server's AI model"
+                why = "the AI model could not be reached"
         if why is None:
             locked = [h["page"] for h in self._held.values()]
             self._run_js(locked, agent_mod.LOCK_JS)           # the agent can never press Submit in a tab kept for you
@@ -1157,16 +1004,16 @@ class Runner:
                 pass
 
     def _download_resume(self, info, task_id: str, stack: ExitStack):
-        """The task's resume as a file named as the server named it, in a private
+        """The task's resume as a file named as Apex named it, in a private
         temporary folder that goes when the task does (like Orchestrator._resume_file)."""
         if not isinstance(info, dict):
             return None
         try:
             data = self._retrying("download the resume", lambda: self.backend.resume(task_id))
         except Rejected as e:
-            raise _TaskFailed(f"The resume could not be downloaded from the server ({e})") from None
+            raise _TaskFailed(f"The resume could not be read ({e})") from None
         if len(data) != info.get("size") or hashlib.sha256(data).hexdigest() != info.get("sha256"):
-            raise _TaskFailed("The resume did not download intact (its size or checksum is not the server's)")
+            raise _TaskFailed("The resume did not download intact (its size or checksum does not match)")
         folder = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="apex-runner-")))
         name = re.sub(r"[^A-Za-z0-9._ -]", "_", Path(str(info.get("filename") or "")).name)[:100].strip(" .") or "resume.pdf"
         path = folder / name
@@ -1193,20 +1040,20 @@ class Runner:
         while waited < self.human_wait and not gone.is_set():
             if not challenge_open(ctx):
                 logger.info("The page is clear; continuing")
-                reporter.emit("step", {"step": "runner_resumed", "message": "Thanks - your runner is continuing"})
+                reporter.emit("step", {"step": "runner_resumed", "message": "Thanks - Apex is continuing"})
                 return True
             self.sleep(self.human_poll)
             waited += self.human_poll
         if not gone.is_set():
             logger.warning("Gave up waiting for you after %d s", int(waited))
             reporter.emit("step", {"step": "runner_gave_up_waiting",
-                                   "message": f"Your runner stopped waiting for you to {need}"})
+                                   "message": f"Apex stopped waiting for you to {need}"})
         return False
 
     # ── delivering ────────────────────────────────────────────
 
     def _retrying(self, what: str, call):
-        """call() until it works, waiting between tries while the server is unavailable
+        """call() until it works, waiting between tries while the task queue is unavailable
         (for at most send_retry seconds in all). Other errors are the caller's."""
         waited, tries = 0.0, 0
         while True:
@@ -1249,63 +1096,9 @@ class Runner:
         try:
             self._retrying("send the result", lambda: self.backend.result(task_id, body))
         except TaskGone:
-            logger.warning("The server no longer wanted the result of task %s", task_id[:8])
+            logger.warning("Task %s was no longer waiting for its result", task_id[:8])
             return
         except Rejected as e:
-            logger.error("The server refused the result of task %s: %s", task_id[:8], e)
+            logger.error("The result of task %s was refused: %s", task_id[:8], e)
             return
         logger.info("Task %s done: %s", task_id[:8], "success" if body["success"] else f"failed ({body['error'][:120]})")
-
-
-# ── the command line ──────────────────────────────────────────────
-
-def parse_args(argv=None):
-    p = argparse.ArgumentParser(prog="runner.py", description="Do your Apex applications' browser work on this computer, "
-                                                              "in your own browser profile.")
-    p.add_argument("--server", required=True, help="the server's address, e.g. https://apex.example.com")
-    p.add_argument("--token", required=True, help="a runner token (apxr_...) made by the account's owner")
-    p.add_argument("--no-logins-bridge", action="store_true",
-                   help="do not listen (on 127.0.0.1) for the Bring-my-logins browser extension")
-    p.add_argument("--profile-dir", default=None, metavar="PATH",
-                   help="the browser profile to open (default: an Apex profile per browser under "
-                        f"{DEFAULT_PROFILE.parent}); log in to your job sites in it once")
-    return p.parse_args(argv)
-
-
-def main(argv=None) -> int:
-    args = parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
-    try:
-        backend = HttpBackend(args.server, args.token)
-    except ValueError as e:
-        print(f"runner.py: {e}", file=sys.stderr)
-        return EXIT_AUTH
-    if not backend.secure:
-        logger.warning("%s is not https: the token travels unencrypted. Use https unless this is a private network.",
-                       backend.base)
-    profile = Path(args.profile_dir).expanduser() if args.profile_dir else None
-    logger.info("Runner started for %s - %s. Ctrl+C stops it.", backend.base,
-                f"browser profile {profile}" if profile else "the browser you picked in Settings")
-    from runner.agent import AgentEngine, available             # (it turns browser-use's telemetry off)
-    if available():
-        logger.info("The browser agent is not available (%s); the built-in form filler is used", available())
-    bridge = None
-    if not args.no_logins_bridge:
-        from runner.bridge import LoginBridge
-        try:
-            bridge = LoginBridge().start()
-            code = bridge.new_code()
-            logger.info("Bring my logins: in the Apex browser extension, enter the code %s %s (valid 15 minutes; "
-                        "only needed once per browser%s)", code[:3], code[3:], " - already paired" if bridge.paired() else "")
-        except OSError as e:
-            logger.warning("The Bring-my-logins helper could not start (%s) - is another runner open?", e)
-            bridge = None
-    try:
-        return Runner(backend, None, chooser=BrowserChooser(profile=profile), agent=AgentEngine(), bridge=bridge).run()
-    finally:
-        if bridge is not None:
-            bridge.stop()
-
-
-if __name__ == "__main__":
-    sys.exit(main())

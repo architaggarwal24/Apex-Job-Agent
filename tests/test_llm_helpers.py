@@ -202,6 +202,29 @@ class GeminiTests(unittest.TestCase):
         self.assertEqual(c._api_client.api_key, "AIzaSy_supersecret_123")
         self.assertEqual(c._api_client._http_options.timeout, 25000)
 
+    def test_the_real_client_is_still_open_when_the_test_and_the_list_send(self):
+        # genai.Client closes its connection when it is garbage-collected: a client used as
+        # _gemini_client(k).models.x() is gone before x() sends ("Cannot send a request, as
+        # the client has been closed" on Test and Fetch models).
+        try:
+            from google.genai import models as gm
+        except ImportError:
+            self.skipTest("google-genai not installed")
+        seen = []
+
+        def generate_content(models_self, **kw):
+            seen.append(models_self._api_client._httpx_client.is_closed)
+            return SimpleNamespace(text="OK")
+
+        def list_(models_self, **kw):
+            seen.append(models_self._api_client._httpx_client.is_closed)
+            return [SimpleNamespace(name="models/gemini-3-flash-preview", supported_actions=["generateContent"])]
+
+        with mock.patch.object(gm.Models, "generate_content", generate_content), mock.patch.object(gm.Models, "list", list_):
+            self.assertEqual(llm.test_connection(self.GCFG)["response"], "OK")
+            self.assertEqual(llm.list_models(self.GCFG), ["gemini-3-flash-preview"])
+        self.assertEqual(seen, [False, False])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

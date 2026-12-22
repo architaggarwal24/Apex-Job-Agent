@@ -122,7 +122,7 @@ class OneCtrlCStopsTheServerTests(unittest.TestCase):
         shutil.copy2(ROOT / "main.py", self.dir / "main.py")
         self.port = _free_port()
         env = {k: v for k, v in os.environ.items() if not k.startswith(("APEX_", "APP_"))}
-        env.update(APP_PORT=str(self.port), APP_HOST="127.0.0.1", ALLOW_SIGNUP="true", COOKIE_SECURE="false",
+        env.update(APP_PORT=str(self.port), APEX_DESKTOP_TOKEN="t" * 64, ALLOW_SIGNUP="true",
                    APP_SECRET_KEY="shutdown-test-" + "x" * 40, APP_ENCRYPTION_KEY=Fernet.generate_key().decode(),
                    PYTHONDONTWRITEBYTECODE="1")
         self.log = open(Path(self.tmp.name) / "server.log", "w+")
@@ -152,8 +152,9 @@ class OneCtrlCStopsTheServerTests(unittest.TestCase):
     def test_one_sigint_exits_while_the_live_stream_is_open(self):
         self._wait_for_port()
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        desk = "apex_desktop=" + "t" * 64                          # the Apex window's launch cookie
         c.request("POST", "/api/auth/signup", json.dumps({"email": "o@example.com", "password": "correct-horse-battery"}),
-                  {"Content-Type": "application/json"})
+                  {"Content-Type": "application/json", "Cookie": desk})
         r = c.getresponse()
         self.assertEqual(r.status, 200, r.read())
         cookie = r.getheader("set-cookie").split(";")[0]
@@ -161,7 +162,7 @@ class OneCtrlCStopsTheServerTests(unittest.TestCase):
         c.close()
 
         stream = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
-        stream.request("GET", "/api/events/stream", headers={"Cookie": cookie})
+        stream.request("GET", "/api/events/stream", headers={"Cookie": f"{cookie}; {desk}"})
         resp = stream.getresponse()
         self.assertEqual(resp.status, 200)
         def hold():                                                 # held open, like a browser tab

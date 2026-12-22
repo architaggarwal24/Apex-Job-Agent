@@ -21,6 +21,8 @@ if not os.getenv("APEX_NO_DOTENV"):                    # the test suite sets it:
     load_dotenv(HOME / ".env")
     if HOME != ROOT:
         load_dotenv(ROOT / ".env")                     # defaults shipped beside the code, if any
+from core import redact as _redact                     # noqa: E402
+_redact.remember_env()                                 # the keys .env just set are hidden from the logs
 
 
 class Config:
@@ -67,18 +69,18 @@ class Config:
     BROWSER_HEADLESS      = os.getenv("BROWSER_HEADLESS", "false").lower() == "true"
     BROWSER_SLOW_MO       = int(os.getenv("BROWSER_SLOW_MO", "60"))
 
-    # ── Server ────────────────────────────────────────────────────
-    # Loopback by default. Binding 0.0.0.0 exposes the app directly on
-    # every network interface; behind a reverse proxy (Caddy/nginx doing
-    # TLS) it should stay on 127.0.0.1 so the ONLY way in is the proxy.
-    APP_HOST       = os.getenv("APP_HOST",       "127.0.0.1")
+    # ── The engine (desktop app only) ─────────────────────────────
+    # Apex is a desktop app: the engine listens on 127.0.0.1 only, on the port the
+    # desktop app picks, and answers only the Apex window, which proves itself with
+    # the token the app makes for each launch (server/desktop_gate.py).
+    # APEX_DEV_BROWSER=1 turns that off while working on the code.
     APP_PORT       = int(os.getenv("APP_PORT",   "8000"))
+    DESKTOP_TOKEN  = os.getenv("APEX_DESKTOP_TOKEN", "").strip()
+    DEV_BROWSER    = os.getenv("APEX_DEV_BROWSER", "").strip() == "1"
     APP_SECRET_KEY = os.getenv("APP_SECRET_KEY", "change_me")
-    # Set to "false" only for local http:// development. Leave true (default)
-    # for any real deployment — it stops session cookies from ever being
-    # sent over plain http, where they'd be readable by anyone on the
-    # network path.
-    COOKIE_SECURE  = os.getenv("COOKIE_SECURE", "true").lower() == "true"
+    # The engine is plain http on 127.0.0.1 inside the app, so session cookies
+    # can't be Secure-only (they would never be sent).
+    COOKIE_SECURE  = False
     # New accounts can only be created when this is "true" — OR when no
     # account exists yet (first-run bootstrap, so you can create the
     # owner account without editing config first). Leave FALSE on any

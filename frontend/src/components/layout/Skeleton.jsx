@@ -18,7 +18,7 @@ export function SkeletonRows({ n = 6, label = 'Loading' }) {
 
 export function SkeletonCard({ lines = 4, label = 'Loading' }) {
   return (
-    <div className="card section skel-card" role="status" aria-label={label}>
+    <div className="skel-card" role="status" aria-label={label}>
       <span className="skel" style={{ width: '35%', height: '1.25em' }} />
       {Array.from({ length: lines }, (_, i) => <span key={i} className="skel" style={{ width: `${90 - i * 12}%` }} />)}
     </div>

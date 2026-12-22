@@ -6,21 +6,13 @@
 'use client'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { Check } from 'lucide-react'
 import { api, send } from '@/lib/api'
 import { SETTINGS_PAGES } from '@/lib/settingsNav'
 import { SkeletonCard } from '@/components/layout/Skeleton'
+import Steps from '@/components/ui/Steps'
+import { ChevronRight } from '@/components/icons'
 
 const split = s => s.split(',').map(x => x.trim()).filter(Boolean)
-
-function Step({ n, done, title, now, children }) {
-  return (
-    <li className={`sh-step ${done ? 'done' : ''}`} data-step={n}>
-      <span className="sh-n" aria-label={done ? 'done' : 'to do'}>{done ? <Check className="lucide" /> : n}</span>
-      <div className="sh-body"><b>{title}</b>{now && <p className="m">{now}</p>}<div className="sh-act">{children}</div></div>
-    </li>
-  )
-}
 
 export default function StartHere({ settings, owner, go }) {
   const [list, setList] = useState(null)
@@ -41,36 +33,31 @@ export default function StartHere({ settings, owner, go }) {
     catch (e) { setMsg({ ok: false, text: e.message }) }
   }
   const mode = settings.apply_mode === 'assist' ? 'You apply on each site yourself; the agent prepares the answers.' : 'The agent fills each form; you check it and press Submit.'
-  const where = { runner: 'on your own computer', auto: 'on your computer when its runner is on, else on this server', server: 'on this server' }[settings.executor] || 'on this server'
+  const steps = [
+    { key: 'llm', done: item('llm').done, title: 'Choose the AI model',
+      note: status?.llm ? `Using ${status.llm.label || status.llm.provider}, ${status.llm.model}. ${item('llm').done ? 'Tested and working.' : 'Not tested yet: press Test on its card.'}` : 'No provider yet.',
+      body: <button className="btn primary" onClick={() => go('ai', 'providers')}>Open AI providers</button> },
+    { key: 'you', done: item('resume').done && item('profile').done, title: 'Add your resume and details',
+      note: `${item('resume').done ? 'Resume on file' : 'No resume yet'}, ${item('profile').done ? 'details complete' : `details ${(item('profile').detail || 'missing').replace(/_/g, ' ')}`}`,
+      body: <Link className="btn primary" href="/profile">Open Profile</Link> },
+    { key: 'search', done: item('search_prefs').done, title: 'Say what to search for', note: titles && places ? `${titles} in ${places}` : 'Job titles and places, separated by commas. Remote is always searched too.',
+      body: <div className="sh-prefs">
+        <input className="in" value={titles} onChange={e => { setTitles(e.target.value); setMsg(null) }} placeholder="AI Engineer, Backend Engineer" aria-label="Job titles" />
+        <input className="in" value={places} onChange={e => { setPlaces(e.target.value); setMsg(null) }} placeholder="Bengaluru, Pune" aria-label="Places" />
+        <button className="btn primary" disabled={!split(titles).length || !split(places).length} onClick={savePrefs}>Save</button>
+        {msg && <span className={msg.ok ? 'msg-ok' : 'msg-err'}>{msg.text}</span>}</div> },
+    { key: 'who', done: true, title: 'Decide who sends applications', note: `${mode} It fills forms in a browser on this computer.`,
+      body: <div className="row"><button className="btn" onClick={() => go('applying', 'modes')}>Change who submits</button>
+        <button className="btn" onClick={() => go('applying', 'runner')}>Choose the browser</button>
+        {!owner && <span className="m">Only the owner account can change these.</span>}</div> },
+  ]
   return (
     <div className="start-here">
-      <ol className="sh-steps">
-        <Step n={1} done={item('llm').done} title="Choose the AI model"
-              now={status?.llm ? `Using ${status.llm.label || status.llm.provider} / ${status.llm.model}. ${item('llm').done ? 'Tested and working.' : 'Not tested yet — press Test on its card.'}` : 'No provider yet.'}>
-          <button className="btn sm primary" onClick={() => go('ai', 'providers')}>Open AI providers</button>
-        </Step>
-        <Step n={2} done={item('resume').done && item('profile').done} title="Add your resume and details"
-              now={`${item('resume').done ? 'Resume on file' : 'No resume yet'}, ${item('profile').done ? 'details complete' : `details ${(item('profile').detail || 'missing').replace(/_/g, ' ')}`}`}>
-          <Link className="btn sm" href="/profile">Open Profile</Link>
-        </Step>
-        <Step n={3} done={item('search_prefs').done} title="Say what to search for" now="Job titles and places, comma-separated. “Remote” is always searched too.">
-          <div className="sh-prefs">
-            <input className="in" value={titles} onChange={e => { setTitles(e.target.value); setMsg(null) }} placeholder="Job titles, e.g. AI Engineer, Backend Engineer" aria-label="Job titles" />
-            <input className="in" value={places} onChange={e => { setPlaces(e.target.value); setMsg(null) }} placeholder="Places, e.g. Bengaluru, Pune" aria-label="Places" />
-            <button className="btn sm" disabled={!split(titles).length || !split(places).length} onClick={savePrefs}>Save</button>
-            {msg && <span className={msg.ok ? 'msg-ok' : 'msg-err'}>{msg.text}</span>}
-          </div>
-        </Step>
-        <Step n={4} done title="Decide who sends applications" now={`${mode} It runs ${where}.`}>
-          <button className="btn sm" onClick={() => go('applying', 'modes')}>Change who submits</button>
-          <button className="btn sm ghost" onClick={() => go('applying', 'runner')}>Change where it runs</button>
-          {!owner && <span className="m">Only the owner account can change these.</span>}
-        </Step>
-      </ol>
+      <Steps label="Setup" steps={steps} />
       <h3 className="sh-h">Everything else is optional</h3>
       <div className="sh-more">
         {SETTINGS_PAGES.filter(([k]) => k !== 'start').map(([k, l, d]) => (
-          <button key={k} className="sh-card" onClick={() => go(k)}><b>{l}</b><span className="m">{d}</span></button>))}
+          <button key={k} className="sh-link" onClick={() => go(k)}><b>{l}</b><span>{d}</span><ChevronRight className="ic" aria-hidden="true" /></button>))}
       </div>
     </div>
   )

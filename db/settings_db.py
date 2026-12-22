@@ -203,13 +203,18 @@ DEFAULT_SETTINGS = [
     ("enable_llm_scoring",          "false", "agent", "Enable AI Job Scoring"),
     ("company_blacklist",          "",      "agent", "Company Blacklist"),
     ("min_salary_lpa",             "0",     "agent", "Min Salary (LPA)"),
+    ("skip_title_words",           "",      "agent", "Skip jobs whose title has any of these words"),
+    ("skip_experience_gap",        "0",     "agent", "Skip jobs asking for this many more years than you have (0 = off)"),
+    ("search_work_mode",           "any",   "agent", "Work mode (any | remote | remote_or_cities)"),
+    ("daily_search_time",          "",      "search", "Search every day at (HH:MM, empty = off)"),
     ("min_delay_between_applies",  "45",    "agent", "Min Delay Between Applies (s)"),
     ("max_delay_between_applies",  "120",   "agent", "Max Delay Between Applies (s)"),
     ("apply_mode",                 "auto",   "agent", "Apply Mode (auto | assist)"),
-    ("executor",                   "server", "agent", "Executor (server | runner | auto)"),
+    ("tailor_resume",              "true",   "agent", "Tailor my resume for each application (true | false)"),
+    ("resume_page_size",           "A4",     "agent", "Resume page size (A4 | Letter)"),
+    ("auto_backup",                "true",   "agent", "Back up every day while Apex is open (true | false)"),
     ("runner_browser",             "default", "agent", "Browser the runner opens (default | chrome | edge | opera | brave | dia | comet | custom)"),
     ("runner_browser_path",        "",       "agent", "Your own browser (the program), when runner_browser is custom"),
-    ("runner_download_url",        "",       "agent", "Where ApexRunner.exe is downloaded from (a GitHub release link)"),
     ("agent_enabled",              "true",   "agent", "Browser agent fills the forms on the runner (true | false)"),
     ("agent_llm_provider",         "",       "agent", "Browser agent: provider (empty = the active one)"),
     ("agent_llm_model",            "",       "agent", "Browser agent: model (empty = that provider's model)"),
@@ -355,8 +360,11 @@ class SettingsDB:
         every existing caller (llm_config, the settings page, etc.) keeps seeing
         plaintext without needing to know encryption is happening underneath."""
         if is_secret_key(key):
+            from core import redact
             from core.crypto import decrypt
-            return decrypt(value)
+            plain = decrypt(value)
+            redact.remember(plain)                     # never shown in a log line from now on
+            return plain
         return value
 
     def read(self, key: str, default: str = "") -> str:
@@ -623,7 +631,9 @@ class SettingsDB:
     def write(self, key: str, value: str):
         now = datetime.now().isoformat()
         if is_secret_key(key) and value:
+            from core import redact
             from core.crypto import encrypt
+            redact.remember(value)
             value = encrypt(value)
         with self._conn() as c:
             c.execute("""

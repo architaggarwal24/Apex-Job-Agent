@@ -64,6 +64,11 @@ async def ws_endpoint(websocket: WebSocket, job_id: str):
     from core.auth   import SESSION_COOKIE, user_for_token
     from db.jobs_db  import JobsDB
 
+    from core.config import cfg
+    from server.desktop_gate import websocket_allowed
+    if not websocket_allowed(cfg.DESKTOP_TOKEN, websocket.cookies):   # only the Apex window (server/desktop_gate.py)
+        await websocket.close(code=1008)
+        return
     user = user_for_token(websocket.cookies.get(SESSION_COOKIE))
     if user is None or JobsDB(user_id=user["id"]).get_by_id(job_id) is None:
         # 1008 = policy violation. Same response whether the job doesn't

@@ -10,9 +10,9 @@
     "build": "next build"
   },
   "dependencies": {
-    "@fontsource-variable/geist": "^5.3.0",
-    "@fontsource-variable/geist-mono": "^5.3.0",
-    "lucide-react": "^0.552.0",
+    "@fontsource/necto-mono": "^5.2.1",
+    "@fontsource/ronzino": "^5.2.1",
+    "@phosphor-icons/react": "^2.1.10",
     "motion": "^12.23.24",
     "next": "^16.4.6",
     "react": "19.2.4",

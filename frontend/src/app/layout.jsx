@@ -1,7 +1,12 @@
 // frontend/src/app/layout.jsx
-import '@fontsource-variable/geist'
-import '@fontsource-variable/geist-mono'
+import '@fontsource/ronzino/400.css'
+import '@fontsource/ronzino/500.css'
+import '@fontsource/ronzino/700.css'
+import '@fontsource/necto-mono/400.css'
 import './globals.css'
+import './shell.css'
+import './applications.css'
+import './pages.css'
 import AppShell from '@/components/layout/AppShell'
 import { INIT_SCRIPT } from '@/lib/prefs'
 

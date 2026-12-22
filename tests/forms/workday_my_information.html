@@ -1,0 +1,53 @@
+<!doctype html>
+<!-- A replica of a Workday "My Information" step (applier/workday.py, applier/formgym.py): inputs and
+     dropdown BUTTONS identified by data-automation-id, a list that opens on click, and the footer
+     "Save and Continue" button. Not Workday's code: just the shapes the filler has to handle. -->
+<html lang="en"><head><meta charset="utf-8"><title>My Information</title>
+<style>body{font:15px system-ui;margin:24px;max-width:640px} [data-automation-id^="formField-"]{margin-top:14px}
+input{display:block;width:100%;padding:6px} button[aria-haspopup]{display:block;width:100%;text-align:left;padding:6px}
+ul[role=listbox]{list-style:none;margin:0;padding:0;border:1px solid #999} li[role=option]{padding:4px 8px;cursor:pointer}</style></head>
+<body>
+<div data-automation-id="applyFlowPage">
+  <h2>My Information</h2>
+  <div data-automation-id="formField-legalNameSection_firstName"><label for="wd-fn">First Name *</label>
+    <input id="wd-fn" data-automation-id="legalNameSection_firstName" aria-required="true"></div>
+  <div data-automation-id="formField-legalNameSection_lastName"><label for="wd-ln">Last Name *</label>
+    <input id="wd-ln" data-automation-id="legalNameSection_lastName" aria-required="true"></div>
+  <div data-automation-id="formField-email"><label for="wd-em">Email Address *</label>
+    <input id="wd-em" data-automation-id="email" type="email" aria-required="true"></div>
+  <div data-automation-id="formField-phoneType"><label id="wd-pt-l">Phone Device Type *</label>
+    <button type="button" id="wd-pt" aria-haspopup="listbox" aria-labelledby="wd-pt-l" aria-required="true" data-options="Landline|Mobile">Select One</button></div>
+  <div data-automation-id="formField-phoneNumber"><label for="wd-ph">Phone Number *</label>
+    <input id="wd-ph" data-automation-id="phone-number" type="tel" aria-required="true"></div>
+  <div data-automation-id="formField-addressSection_city"><label for="wd-city">City *</label>
+    <input id="wd-city" data-automation-id="addressSection_city" aria-required="true"></div>
+  <div data-automation-id="formField-source"><label id="wd-src-l">How Did You Hear About Us? *</label>
+    <button type="button" id="wd-src" aria-haspopup="listbox" aria-labelledby="wd-src-l" aria-required="true" data-options="Company Website|Indeed|LinkedIn|Referral">Select One</button></div>
+  <div data-automation-id="formField-notice"><label id="wd-np-l">What is your notice period? *</label>
+    <button type="button" id="wd-np" aria-haspopup="listbox" aria-labelledby="wd-np-l" aria-required="true" data-options="Immediately|Within 30 days|31-60 days|61-90 days">Select One</button></div>
+  <div data-automation-id="formField-auth"><label id="wd-au-l">Are you legally authorized to work in India? *</label>
+    <button type="button" id="wd-au" aria-haspopup="listbox" aria-labelledby="wd-au-l" aria-required="true" data-options="Yes|No">Select One</button></div>
+  <div data-automation-id="formField-veteran"><label id="wd-vet-l">Please select your veteran status</label>
+    <button type="button" id="wd-vet" aria-haspopup="listbox" aria-labelledby="wd-vet-l" data-options="I am a veteran|I am not a veteran|I do not wish to self-identify">Select One</button></div>
+  <footer><button type="button" data-automation-id="bottom-navigation-next-button">Save and Continue</button></footer>
+</div>
+<script>
+  // Workday-like dropdowns: a button that opens a list of options; picking one shows it on the button
+  let open = null;
+  function close() { if (open) { open.remove(); open = null; } }
+  document.querySelectorAll('button[aria-haspopup="listbox"]').forEach(btn => {
+    btn.addEventListener('click', e => {
+      e.stopPropagation(); close();
+      const ul = document.createElement('ul'); ul.setAttribute('role', 'listbox');
+      btn.dataset.options.split('|').forEach(t => {
+        const li = document.createElement('li'); li.setAttribute('role', 'option'); li.textContent = t;
+        li.addEventListener('click', ev => { ev.stopPropagation(); btn.textContent = t; close(); });
+        ul.appendChild(li);
+      });
+      btn.after(ul); open = ul;
+    });
+  });
+  document.addEventListener('click', close);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+</script>
+</body></html>

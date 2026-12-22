@@ -8,7 +8,7 @@ program you named is Chromium-based, and which one to open for a task.
     system_default(probe, found)     {"id", "name", "path", "drivable"}
     chromium_verdict(path, probe)    ("yes" | "no" | "unknown", reason, program)
     resolve(choice, custom, ...)     what to open: {"id", "label", "exe", "note"}
-    report(probe, choice, custom)    what the runner tells the server (no paths but the one you typed)
+    report(probe, choice, custom)    what the runner tells Apex (no paths but the one you typed)
 
 HOW THEY ARE FOUND - no guessing where possible:
   Windows  every browser registers itself under ...\\Clients\\StartMenuInternet
@@ -311,7 +311,7 @@ def chromium_verdict(path: str, probe: Probe) -> tuple[str, str, str | None]:
             return "yes", "Chromium-based", exe
         if probe.exists(f"{app}/Contents/MacOS/XUL") or probe.exists(f"{app}/Contents/Resources/omni.ja"):
             return "no", "This is a Firefox-family browser, so the agent cannot drive it", None
-        return "unknown", "Could not tell whether it is Chromium-based; the runner will try it", exe
+        return "unknown", "Could not tell whether it is Chromium-based; Apex will try it", exe
     if not probe.is_file(path):
         return "no", "That program was not found on this computer", None
     pm = ntpath if probe.os == "windows" else posixpath
@@ -321,7 +321,7 @@ def chromium_verdict(path: str, probe: Probe) -> tuple[str, str, str | None]:
     if probe.exists(pm.join(folder, "icudtl.dat")) or any(
             probe.exists(pm.join(folder, d, "icudtl.dat")) for d in probe.listdir(folder) if re.match(r"^\d+\.", d)):
         return "yes", "Chromium-based", path
-    return "unknown", "Could not tell whether it is Chromium-based; the runner will try it", path
+    return "unknown", "Could not tell whether it is Chromium-based; Apex will try it", path
 
 
 BUILTIN = {"id": "builtin", "label": "the built-in Chromium", "exe": None}
@@ -364,7 +364,7 @@ def profile_dir(base: Path, picked: dict) -> Path:
 
 
 def report(probe: Probe, choice: str = "default", custom_path: str = "") -> dict:
-    """What the runner tells the server (applier/browser_choice.clean_report's shape). Only
+    """What the runner tells Apex (applier/browser_choice.clean_report's shape). Only
     the program path YOU typed is sent back; nothing else about the computer's files."""
     found = find_installed(probe)
     default = system_default(probe, found)

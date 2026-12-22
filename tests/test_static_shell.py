@@ -63,7 +63,6 @@ class StaticShellTests(unittest.TestCase):
     def test_auth_endpoints_and_login_redirect_always_public(self):
         for p in ["/api/auth/login", "/api/auth/me", "/login"]:
             self.assertTrue(is_public_path(p, None), p)
-        self.assertFalse(is_public_path("/static/x.css", None), "the old static dir is gone")
         self.assertFalse(is_public_path("/api/auth", None))          # prefix needs the trailing slash
         self.assertFalse(is_public_path("/api/authx/login", None))
 

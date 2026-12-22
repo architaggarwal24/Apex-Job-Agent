@@ -35,7 +35,7 @@ export default function AgentModelSection({ settings, providers, reload, owner }
     <Section id="agent" title="Browser agent" owner={owner}
              hint="The browser agent reads each page from a screenshot, so it needs a model that can see. Its calls go through this server: your computer never holds the key.">
       <Toggle label="Let the browser agent fill the forms (recommended)" name="agent_enabled"
-              hint="on your computer's runner; it never presses the final Submit, stays on the job's site, stops after 40 steps, never types a password, and drafts answers it doesn't know for you to check. Off: the built-in form filler only"
+              hint="in the browser Apex opens; it never presses the final Submit, stays on the job's site, stops after 40 steps, never types a password, and drafts answers it doesn't know for you to check. Off: the built-in form filler only"
               checked={f.v.agent_enabled !== 'false'} onChange={x => f.set('agent_enabled', String(x))} />
       <div className="grid2">
         <div className="fg"><label htmlFor="ag-p">Provider</label>
@@ -52,7 +52,7 @@ export default function AgentModelSection({ settings, providers, reload, owner }
       <AgentBadge info={info} provider={pid} model={model} />
       <div className="row" style={{ marginTop: '.5rem' }}>
         <button className="btn" disabled={busy || !model} onClick={runTest}>{busy ? 'Testing the agent…' : 'Test agent'}</button>
-        {test && <span className={test.ok ? 'msg-ok' : 'msg-err'} data-agent-test>{test.ok ? '✓ ' : '✗ '}{test.text}</span>}
+        {test && <span className={test.ok ? 'msg-ok' : 'msg-err'} data-agent-test>{test.text}</span>}
       </div>
       <div className="fg" style={{ maxWidth: '18rem', marginTop: '1rem' }}><label htmlFor="ag-cap">Stop an application after (US$ of AI use)</label>
         <input id="ag-cap" className="in" type="number" min="0.01" max="5" step="0.05" value={f.v.agent_cost_cap_usd} onChange={e => f.set('agent_cost_cap_usd', e.target.value)} />

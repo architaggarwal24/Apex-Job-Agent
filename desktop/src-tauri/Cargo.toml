@@ -9,7 +9,10 @@ rust-version = "1.77.2"
 
 [lib]
 name = "apex_desktop_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+# Desktop only: just the Rust library main.rs links in. The mobile template's "cdylib"
+# (Android) and "staticlib" (iOS) are not built - with the GNU toolchain (MinGW) the cdylib
+# exports every symbol and fails to link ("export ordinal too large").
+crate-type = ["rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

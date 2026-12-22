@@ -1,25 +1,19 @@
 # db/runner_db.py
 """
-The RUNNER: a small program on your own computer that does the browser work for
-an application in YOUR real browser, so CAPTCHAs and logins happen where you can
-deal with them and this server never holds your job-site sessions
-(applier/executors.py chooses it, applier/runner_hub.py serves it).
+The browser work of applications, as the app's built-in runner sees it
+(applier/local_runner.py runs it, applier/runner_hub.py serves it).
 
 Two things are stored here, both in the jobs database and both per user:
 
-RUNNER TOKENS (runner_tokens). What a runner proves itself with. A token is
-`apxr_` plus 256 random bits. It is shown ONCE, when created; only its SHA-256
-is stored (a high-entropy random token needs no slow hash, and the digest
-cannot be turned back into the token), so neither a database leak nor this API
-can show it again. A token belongs to ONE user and can only ever act as them.
-It can be revoked, which stops it at once, and it records when it was last
-seen - that is how the `auto` executor knows a runner is there - and which
-browsers its runner found on that computer (for the browser picker in Settings).
-authenticate() is the single place that looks a token up without knowing the
-user (it is how the user is learnt); everything after it is scoped by user_id.
+THE RUNNER (runner_tokens). One row per user stands for the app's own runner
+on this computer (builtin_id): the tasks it claims carry its id, it records
+when it was last seen and which browsers it found here (for the browser
+picker in Settings). The table and its name are kept from when a runner could
+be a separate program on another computer; those older rows are revoked the
+first time the built-in one is set up and nothing can sign in with them.
 
 RUNNER TASKS (runner_tasks). One unit of browser work for one application,
-left for a runner by the RunnerExecutor:
+left for the runner by applier/executors.py:
 
     kind      apply   the first pass: open the form, fill it, screenshot it
               refill  the second pass, after you answered its questions
@@ -28,12 +22,12 @@ left for a runner by the RunnerExecutor:
               queued/claimed -> expired | cancelled
 
 A claimed task has a LEASE: it must be renewed (every event, screenshot or
-resume download renews it) or the runner is taken to have disappeared. Then an
-apply/refill task goes back to `queued` for another claim (up to MAX_ATTEMPTS
-claims in all) and a task nobody picks up expires after QUEUE_TTL. A SUBMIT
-task is never re-queued once claimed: the runner may already have clicked
-Submit, and a second attempt would apply twice - it is marked expired and a
-person is asked to check (applier/runner_hub.py).
+resume read renews it) or the runner is taken to have stopped (the app was
+closed mid-pass). Then an apply/refill task goes back to `queued` (up to
+MAX_ATTEMPTS claims in all) and a task nobody picks up expires after
+QUEUE_TTL. A SUBMIT task is never re-queued once claimed: Submit may already
+have been clicked, and a second attempt would apply twice - it is marked
+expired and you are asked to check (applier/runner_hub.py).
 
 Every query is scoped by user_id; there is no unscoped view of tasks.
 Times are epoch seconds (REAL), and every method that needs "now" takes it.
@@ -41,7 +35,6 @@ Times are epoch seconds (REAL), and every method that needs "now" takes it.
 
 from __future__ import annotations      # the classes have a method called `list`; annotations must not see it
 
-import hashlib
 import json
 import secrets
 import sqlite3
@@ -53,11 +46,7 @@ from pathlib import Path
 
 from core.config import cfg
 
-TOKEN_PREFIX         = "apxr_"
-TOKEN_MAX_LENGTH     = 200            # longer than any token we issue; refuse to hash megabytes
-MAX_ACTIVE_TOKENS    = 10
-LABEL_MAX            = 60
-SEEN_WINDOW_SECONDS  = 60             # "seen recently": a runner long-polls at least every 25 s
+BUILTIN_LABEL        = "This computer"
 
 LEASE_SECONDS        = 120
 QUEUE_TTL_SECONDS    = 30 * 60
@@ -106,26 +95,12 @@ RUNNER_DDL = (
 )
 
 
-def hash_token(raw: str) -> str:
-    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
-
-
-def new_token() -> str:
-    return TOKEN_PREFIX + secrets.token_urlsafe(32)
-
-
 def iso(ts: float) -> str:
     return datetime.fromtimestamp(ts).isoformat() if ts else ""
 
 
-def _token_public(r, now: float | None = None) -> dict:
-    """A token as the API shows it: never its hash, never the token. `online`: a live token
-    whose runner was seen in the last SEEN_WINDOW_SECONDS (the same test "auto" uses)."""
-    now = now if now is not None else time.time()
-    return {"id": r["id"], "label": r["label"], "created_at": iso(r["created_at"]),
-            "last_seen_at": iso(r["last_seen_at"]), "revoked_at": iso(r["revoked_at"]),
-            "active": not r["revoked_at"],
-            "online": not r["revoked_at"] and bool(r["last_seen_at"]) and r["last_seen_at"] >= now - SEEN_WINDOW_SECONDS,
+def _token_public(r) -> dict:
+    return {"id": r["id"], "label": r["label"], "last_seen_at": iso(r["last_seen_at"]),
             "browsers": json.loads(r["browsers"]) if r["browsers"] else None}
 
 
@@ -168,29 +143,7 @@ class _Db:
             conn.close()
 
 
-# ── tokens ────────────────────────────────────────────────────────
-
-def authenticate(raw, path: Path | None = None, *, now: float | None = None, users=None) -> dict | None:
-    """Who is this runner token? {"token_id", "user_id", "label"} - or None for
-    anything that is not a live token: not text, malformed, unknown, REVOKED, or
-    belonging to an account that no longer exists / is inactive. Marks the
-    token as seen. The one lookup that is not scoped by user (it finds the user)."""
-    if not isinstance(raw, str) or not raw.startswith(TOKEN_PREFIX) or not 0 < len(raw) <= TOKEN_MAX_LENGTH:
-        return None
-    db = _Db(path)
-    with db._conn() as c:
-        row = c.execute("SELECT * FROM runner_tokens WHERE token_hash=?", (hash_token(raw),)).fetchone()
-        if row is None or row["revoked_at"]:
-            return None
-        if users is None:
-            from db.users_db import UsersDB
-            users = UsersDB.get()
-        if users.get_by_id(row["user_id"]) is None:
-            return None
-        c.execute("UPDATE runner_tokens SET last_seen_at=? WHERE id=? AND revoked_at=0",
-                  (now if now is not None else time.time(), row["id"]))
-    return {"token_id": row["id"], "user_id": row["user_id"], "label": row["label"]}
-
+# ── the runner ────────────────────────────────────────────────────
 
 class RunnerTokenStore(_Db):
     def __init__(self, user_id: int, path: Path | None = None):
@@ -199,33 +152,29 @@ class RunnerTokenStore(_Db):
         self.user_id = user_id
         super().__init__(path)
 
-    def create(self, label, now: float | None = None) -> dict:
-        """A new token for this user. The returned dict is the ONLY time the
-        token is available: {"id", "label", "token", ...}. ValueError for a bad
-        label or if the user already has MAX_ACTIVE_TOKENS live ones."""
-        label = " ".join(label.split()) if isinstance(label, str) else ""
-        if not label:
-            raise ValueError("a label is required")
-        if len(label) > LABEL_MAX:
-            raise ValueError(f"the label is longer than {LABEL_MAX} characters")
-        token = new_token()
+    def builtin_id(self, now: float | None = None) -> int:
+        """The id of this user's built-in runner row, made the first time. Any older
+        row (a runner program from before the app had its own) is revoked then."""
+        now = now if now is not None else time.time()
         with self._conn() as c:
-            live = c.execute("SELECT COUNT(*) n FROM runner_tokens WHERE user_id=? AND revoked_at=0",
-                             (self.user_id,)).fetchone()["n"]
-            if live >= MAX_ACTIVE_TOKENS:
-                raise ValueError(f"you already have {MAX_ACTIVE_TOKENS} active runner tokens; revoke one first")
+            row = c.execute("SELECT id FROM runner_tokens WHERE user_id=? AND label=? AND revoked_at=0",
+                            (self.user_id, BUILTIN_LABEL)).fetchone()
+            if row is not None:
+                return row["id"]
+            c.execute("UPDATE runner_tokens SET revoked_at=? WHERE user_id=? AND revoked_at=0", (now, self.user_id))
+            # token_hash is NOT NULL UNIQUE from the old design: a random value nobody holds
             cur = c.execute("INSERT INTO runner_tokens (user_id, label, token_hash, created_at) VALUES (?,?,?,?)",
-                            (self.user_id, label, hash_token(token), now if now is not None else time.time()))
-            row = c.execute("SELECT * FROM runner_tokens WHERE id=?", (cur.lastrowid,)).fetchone()
-        return {**_token_public(row), "token": token}
+                            (self.user_id, BUILTIN_LABEL, "builtin:" + secrets.token_hex(32), now))
+            return cur.lastrowid
 
-    def list(self, now: float | None = None) -> list[dict]:
+    def get(self, token_id: int) -> dict | None:
         with self._conn() as c:
-            rows = c.execute("SELECT * FROM runner_tokens WHERE user_id=? ORDER BY id", (self.user_id,)).fetchall()
-        return [_token_public(r, now) for r in rows]
+            r = c.execute("SELECT * FROM runner_tokens WHERE id=? AND user_id=?", (token_id, self.user_id)).fetchone()
+        return _token_public(r) if r else None
 
     def revoke(self, token_id: int, now: float | None = None) -> bool:
-        """Revoke one of this user's tokens (idempotent). False if it is not theirs."""
+        """Stop this runner row (tests; and what an older row gets). Whatever it holds goes back
+        to the sweep at once: a lapsed lease re-queues an apply/refill and parks a submit."""
         with self._conn() as c:
             row = c.execute("SELECT id FROM runner_tokens WHERE id=? AND user_id=?",
                             (token_id, self.user_id)).fetchone()
@@ -233,8 +182,6 @@ class RunnerTokenStore(_Db):
                 return False
             c.execute("UPDATE runner_tokens SET revoked_at=? WHERE id=? AND user_id=? AND revoked_at=0",
                       (now if now is not None else time.time(), token_id, self.user_id))
-            # Whatever this token holds goes back to the sweep at once: a lapsed lease
-            # re-queues an apply/refill and parks a submit as lost (never re-run blind).
             c.execute("UPDATE runner_tasks SET lease_until=0 WHERE user_id=? AND claimed_by=? AND status='claimed'",
                       (self.user_id, token_id))
         return True
@@ -256,13 +203,6 @@ class RunnerTokenStore(_Db):
         with self._conn() as c:
             c.execute("UPDATE runner_tokens SET browsers=? WHERE id=? AND user_id=? AND revoked_at=0",
                       (json.dumps(report), token_id, self.user_id))
-
-    def seen_recently(self, now: float | None = None, window: float = SEEN_WINDOW_SECONDS) -> bool:
-        """Has one of this user's live tokens been used in the last `window` seconds?"""
-        now = now if now is not None else time.time()
-        with self._conn() as c:
-            return c.execute("SELECT 1 FROM runner_tokens WHERE user_id=? AND revoked_at=0 AND last_seen_at>=?",
-                             (self.user_id, now - window)).fetchone() is not None
 
 
 # ── tasks ─────────────────────────────────────────────────────────

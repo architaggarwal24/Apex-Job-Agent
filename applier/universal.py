@@ -53,6 +53,9 @@ CLICK_IS_TERMINAL = {"naukri"}
 
 # Apply button selectors — tried in priority order
 APPLY_BUTTON_SELECTORS = [
+    # Workday (applier/workday.py): "Apply", then "Apply Manually"
+    '[data-automation-id="adventureButton"]',
+    '[data-automation-id="applyManually"]',
     # LinkedIn Easy Apply
     "button.jobs-apply-button",
     "button[data-control-name*='apply']",
@@ -159,7 +162,17 @@ def run_application(
             _log(emit, "No apply button found — treating current page as form", warn=True)
 
     # ── Step 3: Wait for form to be ready ─────────────────────────
+    from applier import workday
+    workday.click_apply_manually(page)
     _wait_for_form(page)
+    if workday.is_signin(page):
+        # A sign-in / create-account form (every Workday tenant has one). Never filled by
+        # the agent: you sign in in the window, as on any login wall.
+        _log(emit, "This site asks you to sign in — please sign in in the browser window (90s)", warn=True)
+        if wait_for_manual_login(page, lambda p: not workday.is_signin(p) and _page_has_form(p), "this site", timeout=90):
+            _log(emit, "Signed in — continuing")
+        else:
+            return _fail("Login wall — the site asks you to sign in (or create an account) and no sign-in was detected")
     problem = _off_site(page, job, emit)                  # applier/origin.py: before anything is typed
     if problem:
         return _fail(problem)
@@ -186,6 +199,8 @@ def run_application(
             profile=   profile,
         )
         hits = _apply_answers(answers, analysis, emit)
+        _guard_sensitive(analysis, profile, hits, emit)
+        _fit_values(analysis, profile)
         last_analysis = analysis
 
         _log(emit, f"Found {len(analysis.fields)} fields — "
@@ -294,6 +309,8 @@ def run_iteration2(
             only_keys= missing_keys,
         )
         hits = _apply_answers(answers, analysis, emit)
+        _guard_sensitive(analysis, profile, hits, emit)
+        _fit_values(analysis, profile)
 
         filled, failed = execute(page, analysis, resume_path=resume_path or cfg.RESUME_PATH)
         _report_filled(emit, filled, failed)
@@ -519,6 +536,9 @@ def _run_submit_click_only(page, job: dict, emit, dry_run: bool) -> dict:
 
 def _has_submit_button(page, analysis: FormAnalysis) -> bool:
     """Check whether a submit button exists/is visible without clicking it."""
+    from applier import workday
+    if workday.next_button(page, want_submit=True) is not None:
+        return True
     candidates = [
         analysis.submit_selector,
         "button[type='submit']",
@@ -711,6 +731,33 @@ def _apply_answers(answers, analysis, emit):
         _step(emit, "saved_answers_to_confirm", f"{k} saved answer{'' if k == 1 else 's'} to confirm",
               count=k)
     return hits
+
+
+def _fit_values(analysis, profile):
+    """Each value in the shape its field asks for (applier/convert.fit_fields): the
+    option that means it, the unit the label asks for."""
+    from applier.convert import fit_fields
+    try:
+        fit_fields(analysis.fields, (profile or {}).get("_flat", profile or {}))
+    except Exception:
+        logger.exception("  [Universal] fitting values to their fields failed")
+
+
+def _guard_sensitive(analysis, profile, hits, emit):
+    """Demographic and legal-record questions are never answered by the model's
+    guess (applier/sensitive.py). Says on the timeline what it did."""
+    from applier import sensitive
+    try:
+        flat = (profile or {}).get("_flat", profile or {})
+        notes = sensitive.guard(analysis.fields, flat, hits)
+    except Exception:
+        logger.exception("  [Universal] sensitive-question guard failed")
+        return
+    held = [n for n in notes if n["action"] in ("blank", "declined", "asked")]
+    if held:
+        _step(emit, "sensitive_questions", f"Left {len(held)} sensitive question{'' if len(held) == 1 else 's'} "
+              "for you instead of letting the AI answer", count=len(held),
+              actions={n["label"][:80]: n["action"] for n in held})
 
 
 def _report_filled(emit, filled, failed):

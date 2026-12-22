@@ -97,9 +97,25 @@ def flag_reasons(source: str, confidence: float, value: str, required: bool, fie
     return reasons
 
 
+def sensitive_reason(label: str, source: str, value: str) -> str:
+    """The extra flag a sensitive question gets (applier/sensitive.py): a
+    declaration always, a demographic or legal-record answer that is not yours."""
+    from applier import sensitive
+    kind = sensitive.kind_of(label)
+    if kind == "declaration" and (value or "").strip():
+        return "a declaration: read it before you approve"
+    if (kind in ("demographic", "legal") and (value or "").strip() and source not in ("user", "profile")
+            and not sensitive.DECLINE_RX.search(value)):
+        return "a sensitive question the AI may not answer for you: check it"
+    return ""
+
+
 def _finish(field: dict) -> dict:
     reasons = flag_reasons(field["source"], field["confidence"], field["value"],
                            field["required"], field["type"])
+    extra = sensitive_reason(field.get("label", ""), field["source"], field["value"])
+    if extra:
+        reasons.append(extra)
     field["flagged"], field["reason"] = bool(reasons), "; ".join(reasons)
     return field
 
@@ -207,7 +223,7 @@ def apply_edit(packet: dict, field_id: str, value: str) -> dict:
     if len(value) > MAX_ANSWER_CHARS:
         raise ValueError(f"value is too long ({MAX_ANSWER_CHARS} characters at most)")
     if value and field["type"].lower() in ("select", "radio") and field["options"]:
-        fitted = fit_to_options(value, field["options"])
+        fitted = fit_to_options(value, field["options"], field.get("label", ""))
         if fitted is None:
             raise ValueError("value must be one of: " + ", ".join(map(str, field["options"])))
         value = fitted

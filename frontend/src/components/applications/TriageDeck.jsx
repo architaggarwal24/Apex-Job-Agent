@@ -5,16 +5,18 @@
 // details. Every decision shows at once and can be undone from the toast (Z) - the
 // Workspace owns the actions; this component only shows the deck and reports gestures.
 //
-//   left   up next: the following five jobs
-//   centre the card (company, title, where it applies, the fit and why, the posting's start)
-//   right  the live search, what is queued, what needs you
+//   left   the card (its fit as a ring, title, facts, why it fits, the posting's start) and,
+//          under it, the keys that decide
+//   right  up next, what is queued, what needs you, the live search
 'use client'
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { AnimatePresence, motion, useMotionValue, useTransform } from 'motion/react'
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp } from 'lucide-react'
+import { FileText, Later, Skip, Tray } from '@/components/icons'
+import FitRing from '@/components/ui/FitRing'
+import Key from '@/components/ui/Key'
 import { api } from '@/lib/api'
-import { applyHost, reasonLabel, scoreClass } from '@/lib/stages'
+import { applyHost, reasonLabel, sourceName } from '@/lib/stages'
 import { fitOf } from '@/lib/filters'
 import { usePipeline } from '@/lib/pipeline'
 import { age } from './InboxList'
@@ -36,8 +38,7 @@ function useDetail(id) {
 }
 
 const prefetch = ids => ids.forEach(id => { if (id && !cache.has(id)) api(`/api/applications/${id}`).then(x => cache.set(id, x)).catch(() => {}) })
-const snippet = t => String(t || '').replace(/[#*_>`]/g, '').replace(/\s+/g, ' ').trim().slice(0, 320)
-const hue = s => [...String(s || '?')].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7)
+const snippet = t => String(t || '').replace(/[#*_>`]/g, '').replace(/\s+/g, ' ').trim().slice(0, 700)
 
 function Card({ a, top, dir, onDecide, onOpen }) {
   const x = useMotionValue(0)
@@ -56,30 +57,22 @@ function Card({ a, top, dir, onDecide, onOpen }) {
       exit={{ x: dir.current * 720, rotate: dir.current * 22, opacity: 0, transition: { duration: 0.32, ease: [0.4, 0, 0.6, 1] } }}
       transition={{ type: 'spring', stiffness: 380, damping: 32 }}>
       {top && <>
-        <motion.span className="stamp q" style={{ opacity: queueInk }} aria-hidden="true">Queue →</motion.span>
-        <motion.span className="stamp s" style={{ opacity: skipInk }} aria-hidden="true">← Skip</motion.span>
+        <motion.span className="stamp q" style={{ opacity: queueInk }} aria-hidden="true">Queue</motion.span>
+        <motion.span className="stamp s" style={{ opacity: skipInk }} aria-hidden="true">Skip</motion.span>
       </>}
-      <div className="dc-co">
-        <span className="dc-logo" style={{ '--h': hue(a.company) }} aria-hidden="true">{(a.company || '?').trim()[0]?.toUpperCase()}</span>
-        <span>{a.company}{a.location ? `, ${a.location}` : ''}{(a.posted_at || a.found_at) ? `, ${age(a.posted_at || a.found_at)}` : ''}</span>
+      <div className="dc-side">
+        <FitRing score={fit} quick={a.fit_kind === 'quick'}>{a.fit_kind === 'ai' ? 'fit' : a.fit_kind === 'quick' ? 'quick match' : 'not scored'}</FitRing>
       </div>
-      <h2 className="dc-title">{a.title}</h2>
-      <div className="dc-pills">
-        {form ? <span className="dc-pill g">Applies on {form} — no login</span> : <span className="dc-pill">Applies on {a.source || 'the job board'}</span>}
-        {a.salary && <span className="dc-pill">{a.salary}</span>}
-        <span className="dc-pill">{a.source}</span>
-      </div>
-      <div className={`dc-fit ${scoreClass(fit)}`}>
-        <span className="dc-n" data-fit-kind={a.fit_kind || ''}>{fit ?? '—'}</span>
-        <div>
-          <b>{a.fit_kind === 'ai' ? 'AI fit' : a.fit_kind === 'quick' ? 'Quick match' : 'Not scored'}</b>
-          {reason == null ? <span className="skel" style={{ display: 'block', height: '2.5em', marginTop: '.375rem' }} /> : <p>{reason}</p>}
-        </div>
-      </div>
-      {top && <p className="dc-desc">{d ? (snippet(d.description) || 'No description saved for this posting.') : <span className="skel" style={{ display: 'block', height: '3.5em' }} />}</p>}
-      <div className="dc-foot">
-        <span>{a.source}{a.posted_at ? `, posted ${a.posted_at.slice(0, 10)}` : ''}</span>
-        <button className="link-btn" onClick={() => onOpen(a.job_id)}>Details</button>
+      <div className="dc-main">
+        <p className="dc-co">{a.company}{a.location ? `, ${a.location}` : ''}</p>
+        <h2 className="dc-title">{a.title}</h2>
+        <dl className="dc-facts">
+          {a.salary && <div><dt>Pay</dt><dd>{a.salary}</dd></div>}
+          <div><dt>Applies on</dt><dd>{form ? `${form}, no login needed` : sourceName(a.source)}</dd></div>
+          <div><dt>{a.posted_at ? 'Posted' : 'Found'}</dt><dd>{a.posted_at ? a.posted_at.slice(0, 10) : age(a.found_at) === 'now' ? 'just now' : `${age(a.found_at)} ago`} on {sourceName(a.source)}</dd></div>
+        </dl>
+        {reason == null ? <span className="skel" style={{ display: 'block', height: '1.5em' }} /> : <p className="dc-why">{reason}</p>}
+        {top && <p className="dc-desc">{d ? (snippet(d.description) || 'No description saved for this posting.') : <span className="skel" style={{ display: 'block', height: '3.5em' }} />}</p>}
       </div>
     </motion.article>
   )
@@ -89,10 +82,9 @@ function Rail({ apps, onOpen }) {
   const s = usePipeline()
   const queued = apps.filter(a => a.stage === 'queued' || a.stage === 'preparing').sort((a, b) => (fitOf(b) ?? -1) - (fitOf(a) ?? -1))
   const needs = apps.filter(a => a.stage === 'needs_you')
-  const row = (a, badge, cls, sub) => (
-    <button key={a.job_id} className="rail-row" onClick={() => onOpen(a.job_id)}>
-      <span className={`rail-d ${cls}`}>{badge}</span>
-      <span className="rail-t"><b>{a.title}</b><small>{sub}</small></span>
+  const row = (a, cls, sub) => (
+    <button key={a.job_id} className="slat mini" onClick={() => onOpen(a.job_id)}>
+      <i className={`sq ${cls}`} aria-hidden="true" /><span className="slat-t"><b>{a.company}</b><small>{sub}</small></span>
     </button>)
   return (
     <aside className="rail" aria-label="Queue and search">
@@ -102,20 +94,20 @@ function Rail({ apps, onOpen }) {
           : <div className="rail-live idle"><span className="dot m" />No search running<Link className="link-btn" href="/">Run one</Link></div>}
       </section>
       <section className="rail-box" data-rail="queued">
-        <h3>Queued <em>{queued.length}</em></h3>
-        {queued.length ? queued.slice(0, 5).map(a => row(a, fitOf(a) ?? '—', 'g', `${a.company}, ${a.stage === 'preparing' ? 'applying now…' : 'waiting'}`))
+        <h2>With the agent <em>{queued.length}</em></h2>
+        {queued.length ? queued.slice(0, 5).map(a => row(a, 't-work', a.stage === 'preparing' ? 'being filled in' : 'waiting its turn'))
           : <p className="m">Queue a card and it lands here.</p>}
       </section>
       <section className="rail-box" data-rail="needs">
-        <h3>Needs you <em>{needs.length}</em></h3>
-        {needs.length ? needs.slice(0, 4).map(a => row(a, '!', 'r', `${a.company}, ${reasonLabel(a.blocked_reason) || 'waiting for you'}`))
+        <h2>Needs you <em>{needs.length}</em></h2>
+        {needs.length ? needs.slice(0, 4).map(a => row(a, 't-call', reasonLabel(a.blocked_reason) || 'waiting for you'))
           : <p className="m">Nothing is stuck.</p>}
       </section>
     </aside>
   )
 }
 
-export default function TriageDeck({ rows, apps, done, secsLeft, owner, onDecide, onLater, onOpen }) {
+export default function TriageDeck({ rows, apps, done, secsLeft, owner, live = true, onDecide, onLater, onOpen }) {
   const dir = useRef(1)
   const top = rows[0]
   useEffect(() => { prefetch(rows.slice(1, 3).map(a => a.job_id)) }, [rows])
@@ -129,15 +121,6 @@ export default function TriageDeck({ rows, apps, done, secsLeft, owner, onDecide
   const pct = total ? Math.round((done / total) * 100) : 0
   return (
     <div className="deck-wrap">
-      <nav className="upnext" aria-label="Up next">
-        <h3>Up next</h3>
-        {rows.slice(1, 7).map(a => (
-          <button key={a.job_id} className="upnext-row" onClick={() => onOpen(a.job_id)}>
-            <span className={`rail-d ${scoreClass(fitOf(a))} ${a.fit_kind === 'quick' ? 'quick' : ''}`}>{fitOf(a) ?? '—'}</span><span>{a.title}</span>
-          </button>))}
-        {rows.length <= 1 && <p className="m">That is the last one.</p>}
-      </nav>
-
       <main className="deck-stage">
         <div className="deck-head">
           <span data-deck-left>{rows.length ? `${rows.length} to go` : 'Inbox zero'}{done ? `, ${done} decided` : ''}{secsLeft ? `, about ${secsLeft} min left at your pace` : ''}</span>
@@ -157,17 +140,26 @@ export default function TriageDeck({ rows, apps, done, secsLeft, owner, onDecide
             </div>)}
         </div>
         {top && (
-          <div className="deck-ctl" role="toolbar" aria-label="Decide">
-            <button className="dk skip" onClick={() => decide('skip')} aria-label="Skip (left arrow or X)"><ArrowLeft className="lucide" /><small>Skip</small></button>
-            <button className="dk later" onClick={() => decide('later')} aria-label="Later (down arrow or L)"><ArrowDown className="lucide" /><small>Later</small></button>
-            <button className="dk queue" onClick={() => decide('queue')} disabled={!owner} title={owner ? '' : 'Only the owner account can queue applications.'}
-                    aria-label="Queue (right arrow or Q)"><ArrowRight className="lucide" /><small>Queue</small></button>
-            <button className="dk open" onClick={() => onOpen(top.job_id)} aria-label="Details (up arrow or Enter)"><ArrowUp className="lucide" /><small>Details</small></button>
+          <div className="dock glass" role="toolbar" aria-label="Decide">
+            <Key k="←" match={['ArrowLeft', 'x']} live={live} icon={Skip} onClick={() => decide('skip')} aria-label="Skip (left arrow or X)">Skip</Key>
+            <Key k="↓" match={['ArrowDown', 'l']} live={live} icon={Later} onClick={() => decide('later')} aria-label="Later (down arrow or L)">Later</Key>
+            <Key k="↑" match={['ArrowUp']} live={live} icon={FileText} onClick={() => onOpen(top.job_id)} aria-label="Details (up arrow or Enter)">Details</Key>
+            <Key k="→" match={['ArrowRight', 'q']} live={live && owner} icon={Tray} tone="call" onClick={() => decide('queue')} disabled={!owner} title={owner ? '' : 'Only the owner account can queue applications.'}
+                 aria-label="Queue (right arrow or Q)">Queue it</Key>
           </div>)}
-        {top && <p className="deck-keys" aria-hidden="true"><span>← skip</span><span>→ queue</span><span>↓ later</span><span>↑ details</span><span>Z undo</span><span>or drag the card</span></p>}
       </main>
 
-      <Rail apps={apps} onOpen={onOpen} />
+      <div className="next deck-next">
+      <nav className="upnext" aria-label="Up next">
+        <h2>Up next</h2>
+        {rows.slice(1, 6).map(a => (
+          <button key={a.job_id} className="slat" onClick={() => onOpen(a.job_id)}>
+            <span className="b-fit">{fitOf(a) ?? '–'}</span><span className="slat-t"><b>{a.company}</b><small>{a.title}</small></span>
+          </button>))}
+        {rows.length <= 1 && <p className="m">That is the last one.</p>}
+      </nav>
+        <Rail apps={apps} onOpen={onOpen} />
+      </div>
     </div>
   )
 }

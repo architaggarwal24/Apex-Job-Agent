@@ -5,8 +5,10 @@
 //!
 //! 1. shows a local splash screen,
 //! 2. starts the engine on a free loopback port with its data in the per-user
-//!    app-data folder (APEX_HOME),
-//! 3. waits for the engine to answer, then loads its UI in the window,
+//!    app-data folder (APEX_HOME) and a token made for this launch
+//!    (APEX_DESKTOP_TOKEN): the engine answers nothing but this window,
+//! 3. waits for the engine to answer, then lets the window in with that token
+//!    and loads its UI,
 //! 4. keeps running in the tray when the window is closed, so queued applications
 //!    keep going, and stops the engine when you quit.
 //!
@@ -86,9 +88,13 @@ fn build_window(app: &AppHandle, port: Arc<AtomicU16>) -> tauri::Result<()> {
         .on_navigation(move |url| {
             let p = port.load(Ordering::SeqCst);
             let local_engine = url.scheme() == "http" && url.host_str() == Some("127.0.0.1") && url.port() == Some(p) && p != 0;
+            // The splash: tauri://localhost, or https://tauri.localhost on Windows. While
+            // developing (`npm run dev`) the CLI serves it from its own server on this computer,
+            // http://127.0.0.1:1430 - without this it opened in your browser instead.
             let splash = matches!(url.scheme(), "tauri" | "asset")
                 || url.host_str() == Some("tauri.localhost")
-                || (cfg!(debug_assertions) && url.host_str() == Some("localhost"));
+                || (cfg!(debug_assertions) && url.scheme() == "http"
+                    && matches!(url.host_str(), Some("localhost") | Some("127.0.0.1")));
             if local_engine || splash {
                 return true;
             }
@@ -153,7 +159,7 @@ fn start_engine(app: AppHandle, port: Arc<AtomicU16>) {
     match result {
         Ok(p) => {
             port.store(p, Ordering::SeqCst);
-            if let Ok(url) = format!("http://127.0.0.1:{p}/").parse() {
+            if let Ok(url) = shell.engine.enter_url(p).parse() {
                 let _ = window.navigate(url);
             }
         }

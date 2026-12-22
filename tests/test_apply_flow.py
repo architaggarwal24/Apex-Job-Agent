@@ -26,6 +26,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from tests.inline import InlineExecutor
+
 from cryptography.fernet import Fernet
 os.environ.setdefault("APP_ENCRYPTION_KEY", Fernet.generate_key().decode())
 
@@ -113,13 +115,13 @@ class Base(unittest.TestCase):
         cfg.SESSIONS_DIR = self._sessions
         self.tmp.cleanup()
 
-    def add(self, db=None, *, title=None, company=None, source="linkedin", salary=""):
+    def add(self, db=None, *, title=None, company=None, source="linkedin", salary="", location=""):
         db = db or self.alice
         self.n += 1
         jid = db.add({"url": f"https://example.com/{db.user_id}/{self.n}",
                       "title": title if title is not None else f"Role {self.n}",
                       "company": company if company is not None else f"Company {self.n}",
-                      "source": source, "salary": salary})
+                      "source": source, "salary": salary, "location": location})
         self.assertIsNotNone(jid)
         return jid
 
@@ -132,8 +134,8 @@ class Base(unittest.TestCase):
         o.jobs_db = JobsDB(path=self.path)               # unscoped, like the real one
         o.session = ApplicationSession(job_id=jid, job_url="u", job_title="t",
                                        company="c", source="linkedin")
-        o._open_browser = open_browser or (lambda pw: type("Ctx", (), {
-            "pages": [], "new_page": lambda s: object(), "close": lambda s: None})())
+        o.executor = InlineExecutor(open_browser or (lambda: self.calls.append("browser") or type("Ctx", (), {
+            "pages": [], "new_page": lambda s: object(), "close": lambda s: None})()))
         return o
 
     def events(self, jid, db=None):
@@ -152,15 +154,18 @@ class PreflightIntegrationTests(Base):
     def setup_rule(self, rule):
         """A job that fails exactly `rule`; returns its id."""
         if rule == "already_applied":
-            other = self.add(source="naukri", title="Backend Engineer", company="Acme")
+            other = self.add(source="naukri", title="Backend Engineer", company="Acme", location="Pune")
             self.alice.transition(other, "submitted", actor="user")
-            return self.add(source="linkedin", title="Backend Engineer", company="Acme")
+            return self.add(source="linkedin", title="Backend Engineer", company="Acme", location="Mumbai")
         if rule == "blacklisted_company":
             self.settings.values["company_blacklist"] = "Acme"
             return self.add(company="Acme Corp")
         if rule == "salary_below_floor":
             self.settings.values["min_salary_lpa"] = "10"
             return self.add(salary="6-8 LPA")
+        if rule == "dealbreaker":
+            self.settings.values["skip_title_words"] = "sales"
+            return self.add(title="Sales Engineer")
         if rule == "job_closed":
             self.fetch_status = 404
             return self.add()
@@ -168,7 +173,8 @@ class PreflightIntegrationTests(Base):
 
     def test_each_rule_skips_the_job_with_an_event_saying_why_and_opens_no_browser(self):
         expected = {"already_applied": "Already applied", "blacklisted_company": "blacklist",
-                    "salary_below_floor": "below your floor", "job_closed": "no longer open"}
+                    "salary_below_floor": "below your floor", "dealbreaker": "Dealbreaker: title contains",
+                    "job_closed": "no longer open"}
         for rule in preflight.RULES:
             with self.subTest(rule=rule):
                 self.calls.clear()
@@ -218,9 +224,9 @@ class PreflightIntegrationTests(Base):
         self.assertNotIn("browser", self.calls)
 
     def test_a_submit_is_refused_when_the_same_role_went_out_another_way_meanwhile(self):
-        jid = self.add(source="linkedin", title="Backend Engineer", company="Acme")
+        jid = self.add(source="linkedin", title="Backend Engineer", company="Acme", location="Mumbai")
         self.alice.transition(jid, "preparing"); self.alice.transition(jid, "ready_for_review")
-        other = self.add(source="naukri", title="Backend Engineer", company="Acme")
+        other = self.add(source="naukri", title="Backend Engineer", company="Acme", location="Pune")
         self.alice.transition(other, "submitted", actor="user")
         self.calls.clear()
         with mock.patch("applier.session.Orchestrator._dry_run_enabled", staticmethod(lambda: False)), \
@@ -328,7 +334,7 @@ class ClassificationIntegrationTests(Base):
                              ("Timeout 180000ms exceeded", "timeout")):
             with self.subTest(cat=cat):
                 jid = self.add()
-                def broken(pw, message=message):
+                def broken(message=message):
                     raise RuntimeError(message)
                 self.orchestrator(jid, open_browser=broken).run_iter1()
                 move = self.transitions(jid)[-1]
@@ -337,8 +343,8 @@ class ClassificationIntegrationTests(Base):
 
     def test_a_browser_launch_that_dies_with_a_bare_timeout_is_a_timeout(self):
         jid = self.add()
-        def broken(pw):
-            raise TimeoutError()                                  # message is empty: "Browser launch failed: "
+        def broken():
+            raise TimeoutError()                                  # no message: reported as "Browser launch failed: TimeoutError"
         self.orchestrator(jid, open_browser=broken).run_iter1()
         self.assertEqual(self.transitions(jid)[-1]["detail"]["classified"], "timeout")
 
@@ -556,6 +562,10 @@ class UniversalStepTests(unittest.TestCase):
         sleep = mock.patch("applier.universal.time.sleep", lambda s: None)
         sleep.start()
         self.addCleanup(sleep.stop)
+        for target, repl in (("is_signin", lambda p: False), ("click_apply_manually", lambda p: False)):
+            p = mock.patch(f"applier.workday.{target}", repl)    # the fake page answers True to any script
+            p.start()
+            self.addCleanup(p.stop)
         trap = mock.patch("urllib.request.urlopen", side_effect=AssertionError("network"))
         trap.start()
         self.addCleanup(trap.stop)

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Apex: bring my logins",
   "version": "1.0.0",
-  "description": "Copies your job-site logins to the Apex runner on this computer, so its browser is logged in too. Nothing goes anywhere else.",
+  "description": "Copies your job-site logins into the Apex app on this computer, so its browser is logged in too. Nothing goes anywhere else.",
   "permissions": [
     "cookies",
     "storage"

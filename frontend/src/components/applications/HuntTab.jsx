@@ -67,7 +67,7 @@ export default function HuntTab({ app, onChanged, flash }) {
       <div className="pn-sec">
         <div className="row">
           <span className="m">{app.days_in_stage != null ? `${app.days_in_stage} day(s) in this stage` : 'Not in a stage yet'}</span>
-          {app.stale ? <span className="badge b-wait">stale — it has waited longer than this stage's limit</span> : <span className="badge b-done">on time</span>}
+          {app.stale ? <span className="badge b-wait">stale, it has waited longer than this stage's limit</span> : <span className="badge b-done">on time</span>}
         </div>
       </div>
       <div className="fg"><label htmlFor="h-next">Next step</label>

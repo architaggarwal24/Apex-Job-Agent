@@ -126,7 +126,7 @@ def profile_value(key: str, flat: dict, field) -> str:
             return ""
         value = str(flat.get(key) or "").strip()
         if value and (field.field_type or "").lower() in ("select", "radio") and field.options:
-            return fit_to_options(value, field.options) or ""
+            return fit_to_options(value, field.options, field.label) or ""
         return value
     return str(flat.get(key) or "").strip()
 

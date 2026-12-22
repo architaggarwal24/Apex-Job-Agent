@@ -10,9 +10,9 @@ when the agent cannot be used or gives up (runner/runner.py decides).
 
 HOW IT SEES AND THINKS. browser-use attaches to the runner's browser over the Chrome
 DevTools Protocol (the runner starts it with a debugging port on 127.0.0.1) and reads
-each page from its elements and a screenshot. Its AI calls go to the SERVER
-(/api/runner/llm, the runner token as the key - runner.Backend.agent_chat): the API key
-never comes to this computer, and the server stops a task at its budget.
+each page from its elements and a screenshot. Its AI calls go through
+the RunnerHub (runner.Backend.agent_chat -> RunnerHub.llm): the saved API key stays in
+the engine's settings, and the hub stops a task at its budget.
 
 THE LIMITS (the guard rails you chose):
   * it never presses the final Submit on an apply or refill pass. It is told not to, and
@@ -40,7 +40,7 @@ import threading
 from urllib.parse import urlsplit
 
 # browser-use reports usage to its makers and syncs to their cloud unless told not to:
-# nothing about your applications leaves this computer except the AI calls to YOUR server.
+# nothing about your applications leaves this computer except the AI calls to the provider you set up.
 os.environ.setdefault("ANONYMIZED_TELEMETRY", "false")
 os.environ.setdefault("BROWSER_USE_CLOUD_SYNC", "false")
 

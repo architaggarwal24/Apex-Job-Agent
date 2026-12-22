@@ -1,9 +1,11 @@
 // frontend/src/components/settings/SessionsTab.jsx
 //
-// Job-site logins. On your computer: the "Bring my logins" extension copies your everyday
-// browser's job-site logins into the runner's Apex browser (runner/extension, the download is
-// GET /api/settings/runner-extension.zip). On this server: the sessions saved for LinkedIn,
-// Indeed and Naukri (GET /api/settings/login-status), each can be cleared.
+// Job-site logins.
+//   For applying: the "Bring my logins" extension copies your everyday browser's job-site logins
+//   into the Apex browser profile (runner/extension; the download is GET /api/settings/runner-extension.zip).
+//   It pairs once with a code made here (POST /api/settings/browser/logins-code).
+//   For searching with the Browser engine: the sessions saved for LinkedIn, Indeed and Naukri
+//   (GET /api/settings/login-status), each can be cleared.
 'use client'
 import { useEffect, useState } from 'react'
 import { api, send } from '@/lib/api'
@@ -21,26 +23,40 @@ export default function SessionsTab() {
     try { await send(`/api/settings/clear-cookies/${platform}`, 'POST'); setErr(''); load() } catch (e) { setErr(e.message) }
   }
 
+  const [code, setCode] = useState(null)
+  const [codeErr, setCodeErr] = useState('')
+  const makeCode = async () => {
+    try { setCode(await send('/api/settings/browser/logins-code', 'POST')); setCodeErr('') } catch (e) { setCodeErr(e.message) }
+  }
+
   return (
     <>
-    <section className="card section" data-section="bring-logins">
-      <h3 className="bl-h">On your computer: bring your logins</h3>
-      <p className="m">The runner's browser has an Apex profile of its own, so it starts logged out. This small browser
+    <section className="auto-sec" data-section="bring-logins">
+      <h3 className="bl-h">For applying: bring your logins</h3>
+      <p className="m">The browser Apex opens has a profile of its own, so it starts logged out. This small browser
         extension copies your job sites' logins (LinkedIn, Naukri, Indeed, Workday, Greenhouse…, nothing else) from the
-        browser you use every day to the runner on the same computer. They never go to this server.</p>
+        browser you use every day into Apex's. They never leave this computer.</p>
       <ol className="bl-steps">
         <li><a className="btn sm" href="/api/settings/runner-extension.zip" download data-extension-download>Download the extension</a> and unzip it.</li>
         <li><b>Chrome, Edge, Opera, Brave, Dia, Comet:</b> open <code>chrome://extensions</code> (Edge: <code>edge://extensions</code>), turn on
-          Developer mode, click <b>Load unpacked</b> and pick the unzipped folder. <b>Firefox:</b> <code>about:debugging</code> → This Firefox →
-          Load Temporary Add-on → pick <code>manifest.json</code> (it stays until Firefox restarts).</li>
-        <li>With the runner started, click the extension's icon, enter the 6-digit code the runner shows (once), then{' '}
-          <b>Copy my logins to Apex</b>. Do it again whenever a site logs you out.</li>
+          Developer mode, click <b>Load unpacked</b> and pick the unzipped folder. <b>Firefox:</b> <code>about:debugging</code>, then This Firefox,
+          Load Temporary Add-on, and pick <code>manifest.json</code> (it stays until Firefox restarts).</li>
+        <li>Click the extension's icon and enter this code (once per browser), then <b>Copy my logins to Apex</b>.
+          Do it again whenever a site logs you out.{' '}
+          <span className="row" style={{ display: 'inline-flex', gap: 'var(--sp2)', verticalAlign: 'middle' }}>
+            {code
+              ? <b className="mono bl-code" data-logins-code aria-label={`Pairing code ${code.code.split('').join(' ')}`}>{code.code.slice(0, 3)} {code.code.slice(3)}</b>
+              : null}
+            <button className="btn sm" onClick={makeCode}>{code ? 'New code' : 'Show a pairing code'}</button>
+          </span>
+          {code && <span className="m"> Valid for {code.valid_minutes} minutes, for one browser.</span>}
+          {codeErr && <span className="msg-err"> {codeErr}</span>}</li>
       </ol>
     </section>
-    <div className="card section">
-      <h3 className="bl-h">On this server</h3>
+    <div className="auto-sec">
+      <h3 className="bl-h">For searching with the Browser engine</h3>
       <p className="m" style={{ marginBottom: 16 }}>
-        No passwords are stored anywhere — you log in once in the browser window the agent opens,
+        No passwords are stored anywhere: you log in once in the browser window Apex opens,
         and that session is kept (encrypted) from then on.
       </p>
       {['linkedin', 'indeed', 'naukri'].map(platform => {

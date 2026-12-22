@@ -196,6 +196,9 @@ def extract_fields(page) -> str:
 
         import json as _j
         fields = _j.loads(structured)
+        from applier import workday
+        fields = [f for f in fields if f.get("type") != "password"]     # a password is never the agent's to fill
+        fields += workday.listbox_controls(page)                        # Workday's list buttons (applier/workday.py)
         if not fields:
             return ""
 

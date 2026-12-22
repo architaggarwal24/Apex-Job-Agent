@@ -8,7 +8,6 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { api, send } from '@/lib/api'
-import { scoreClass } from '@/lib/stages'
 import ReviewPanel from './ReviewPanel'
 
 const sleep = ms => new Promise(r => setTimeout(r, ms))
@@ -59,32 +58,28 @@ export default function ReviewQueue({ rows, onChanged, onOpen, flash }) {
     flash(true, `Approved ${done} of ${clean.length}`)
   }
 
-  if (!rows.length) return <div className="card empty">Nothing is waiting for review.</div>
+  if (!rows.length) return <div className="il-empty"><b>Nothing waits for your approval.</b>When the agent has filled in an application, it stops here and asks you.</div>
   const unflagged = rows.filter(r => flags[r.job_id] === 0).length
   const current = rows.find(r => r.job_id === cur) || rows[0]
   return (
     <div className="rq">
-      <div className="rq-list card">
-        <div className="row rq-head">
-          <b>{rows.length} to review</b>
-          <button className="btn sm primary" disabled={!!bulk || !unflagged} onClick={approveAll}>Approve all unflagged ({unflagged})</button>
-        </div>
-        {bulk && <div className="m" role="status">{bulk}</div>}
-        {rows.map(r => (
-          <button key={r.job_id} className={`rq-item ${r.job_id === current.job_id ? 'on' : ''}`} onClick={() => setCur(r.job_id)}>
-            <span className={`chip ${scoreClass(r.ai_score)}`}>{r.ai_score ?? '—'}</span>
-            <span className="rq-t"><span className="t">{r.title}</span><span className="m">{r.company}</span></span>
-            <span className={`badge ${flags[r.job_id] ? 'b-wait' : flags[r.job_id] === 0 ? 'b-done' : 'b-idle'}`}>
-              {flags[r.job_id] == null ? 'no packet' : flags[r.job_id] ? `${flags[r.job_id]} flagged` : 'clean'}</span>
-          </button>))}
+      <div className="rq-main">
+        <ReviewPanel key={current.job_id} app={current} onChanged={onChanged} onNext={next} onOpen={() => onOpen(current.job_id)} flash={flash} keys={!bulk} stage />
       </div>
-      <div className="rq-main card section">
-        <div className="row" style={{ marginBottom: 'var(--sp2)' }}>
-          <div style={{ minWidth: 0 }}><div className="pn-title">{current.title}</div><div className="m">{current.company}, {current.source}</div></div>
-          <span className="spacer" /><button className="btn sm" onClick={() => onOpen(current.job_id)}>Open in panel</button>
+      <aside className="next" aria-label="Waiting for your approval">
+        <div className="next-h"><h2>Your call</h2><span className="grp-n">{rows.findIndex(r => r.job_id === current.job_id) + 1} of {rows.length}</span></div>
+        <div className="next-list">
+          {rows.map(r => (
+            <button key={r.job_id} className={`slat ${r.job_id === current.job_id ? 'on' : ''}`} aria-current={r.job_id === current.job_id || undefined} onClick={() => setCur(r.job_id)}>
+              <span className="b-fit">{r.ai_score ?? '–'}</span>
+              <span className="slat-t"><b>{r.company}</b><small>{r.title}</small></span>
+              <span className={`slat-s ${flags[r.job_id] ? 'warn' : ''}`}>
+                {flags[r.job_id] == null ? 'no list' : flags[r.job_id] ? `${flags[r.job_id]} to check` : 'clear'}</span>
+            </button>))}
         </div>
-        <ReviewPanel key={current.job_id} app={current} onChanged={onChanged} onNext={next} flash={flash} keys={!bulk} />
-      </div>
+        {bulk ? <p className="m" role="status">{bulk}</p>
+          : <button className="btn next-all" disabled={!unflagged} onClick={approveAll} title="Applications where nothing needs checking, sent one after another">{unflagged === 1 ? 'Approve the clear one' : unflagged ? `Approve all ${unflagged} clear ones` : 'None is clear to approve'}</button>}
+      </aside>
     </div>
   )
 }

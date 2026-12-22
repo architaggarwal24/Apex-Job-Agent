@@ -19,7 +19,8 @@ its own licence. The full licence texts ship with each package (in `site-package
 | browser-use | MIT | https://github.com/browser-use/browser-use |
 | python-jobspy | MIT | https://github.com/speedyapply/JobSpy |
 | pdfplumber | MIT | https://github.com/jsvine/pdfplumber |
-| APScheduler | MIT | https://github.com/agronholm/apscheduler |
+| python-docx | MIT | https://github.com/python-openxml/python-docx |
+| lxml (needed by python-docx) | BSD-3-Clause | https://github.com/lxml/lxml |
 | python-dotenv | BSD-3-Clause | https://github.com/theskumar/python-dotenv |
 | Requests | Apache-2.0 | https://github.com/psf/requests |
 | HTTPX | BSD-3-Clause | https://github.com/encode/httpx |
@@ -41,10 +42,10 @@ its own licence. The full licence texts ship with each package (in `site-package
 | Next.js | MIT | https://github.com/vercel/next.js |
 | React, React DOM | MIT | https://github.com/facebook/react |
 | Motion | MIT | https://github.com/motiondivision/motion |
-| Lucide icons (lucide-react) | ISC | https://github.com/lucide-icons/lucide |
-| Inter (via Fontsource) | SIL OFL 1.1 | https://github.com/rsms/inter |
-| Archivo (via Fontsource) | SIL OFL 1.1 | https://github.com/Omnibus-Type/Archivo |
-| Geist Mono (via Fontsource) | SIL OFL 1.1 | https://github.com/vercel/geist-font |
+| Phosphor icons (@phosphor-icons/react) | MIT | https://github.com/phosphor-icons/react |
+| Ronzino by Luigi Gorlero and Nunzio Mazzaferro, Collletttivo (via Fontsource) | SIL OFL 1.1 | https://www.collletttivo.it/typefaces/ronzino |
+| Necto Mono by Marco Condello, Collletttivo (via Fontsource) | SIL OFL 1.1 | https://www.collletttivo.it/typefaces |
+| Geist (the website) | SIL OFL 1.1 | https://github.com/vercel/geist-font |
 
 ## Browser
 

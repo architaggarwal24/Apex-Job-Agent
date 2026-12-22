@@ -1,26 +1,23 @@
 """
-main.py — Apex Job Agent entry point.
+main.py — the Apex engine.
 
-Usage:
-  python main.py              → start web UI (default)
-  python main.py --pipeline   → run search pipeline once, then exit
-  python main.py --quick      → quick pipeline (2 titles × 2 locations)
-  python main.py --schedule   → web UI + daily scheduled pipeline
-  python main.py --parse      → parse resume.pdf and seed profile DB
-  python main.py --dev-ui     → web UI + Next.js dev server (hot reload),
-                                 both in this one terminal
+Apex is a desktop app: the Apex window (desktop/) starts this engine itself, on a
+free 127.0.0.1 port with a token made for that launch, and shows its UI. You don't
+run it by hand. The commands below are for development and maintenance:
 
-For everyday use (no frontend editing): `cd frontend && npm run build`
-once, then just `python main.py` — one command, one terminal. The build
-is a static export that this Python server serves itself at "/".
---dev-ui is only for when you're actively changing frontend code and
-want changes to appear without rebuilding; use http://localhost:3000.
+  python main.py --pipeline        run the job search once, then exit
+  python main.py --pipeline --quick   the same with 2 titles x 2 locations
+  python main.py --parse           read resume.pdf into the profile
+  python main.py --dev-ui          DEVELOPMENT: the engine plus the Next.js dev
+                                   server with hot reload, in a normal browser at
+                                   http://localhost:3000 (APEX_DEV_BROWSER=1)
 
-Press Ctrl+C to stop. The agent will:
-  1. Signal any running pipeline/scoring batch to stop ASAP
-  2. Wait briefly for it to wind down
-  3. Exit cleanly
-Press Ctrl+C twice to force-exit immediately.
+Plain `python main.py` (what the desktop app runs) starts the engine only when the
+app gave it its token (APEX_DESKTOP_TOKEN), or APEX_DEV_BROWSER=1 is set while
+developing; otherwise it says to open the app. To run the app while developing:
+`cd desktop && npm run dev`.
+
+Ctrl+C stops it cleanly (running work is told to stop first); twice forces it.
 """
 
 import argparse
@@ -37,8 +34,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 
-from dotenv import load_dotenv
-load_dotenv(ROOT / ".env")
+from core import redact
+redact.install()          # keys, tokens, passwords and your details never reach the terminal or the logs
 
 from core.config   import cfg
 from core.shutdown import kill_process_tree, make_server, shutdown_event, wait_for_threads
@@ -136,6 +133,7 @@ def _start_next_dev():
     # dev server when there's no production build to serve. Must be set
     # before create_app() runs — start_server() guarantees that ordering.
     os.environ["APEX_DEV_UI_ORIGIN"] = "http://localhost:3000"
+    os.environ["APEX_DEV_BROWSER"] = "1"
     logger.info("[Next] Dev server starting → http://localhost:3000 "
                "(open THIS one; edits to frontend/src hot-reload there)")
 
@@ -157,42 +155,49 @@ def _check_encryption_key():
                        f"{', '.join(bad)}. {key_hint()}")
 
 
+NOT_THE_APP = """Apex is a desktop app: open it from the Start menu (or, while developing,
+`cd desktop && npm run dev`). This engine only starts for the Apex window.
+To work on the UI in a browser, use `python main.py --dev-ui`."""
+
+
 def start_server(dev_ui: bool = False):
     import uvicorn
     from server.app import create_app
     from core.llm import provider_info
 
     if dev_ui:
+        cfg.DEV_BROWSER = True
         _start_next_dev()
-    elif (ROOT / "frontend" / "out").exists():
-        logger.info(f"UI (built) → http://localhost:{cfg.APP_PORT}/")
-    else:
-        logger.info("UI not built yet — run `cd frontend && npm install && npm run build` "
-                    "once, or use `python main.py --dev-ui` for the hot-reload dev server.")
+    if not cfg.DESKTOP_TOKEN and not cfg.DEV_BROWSER:
+        print(NOT_THE_APP, file=sys.stderr)
+        sys.exit(2)
+    if not dev_ui and not (ROOT / "frontend" / "out").exists():
+        logger.info("UI not built yet: run `cd frontend && npm install && npm run build` once.")
 
-    app = create_app()
+    app = create_app(desktop_token="" if cfg.DEV_BROWSER else cfg.DESKTOP_TOKEN)
     _check_encryption_key()
+    from applier import local_runner
+    local_runner.enable()         # the browser worker: opens your browser when an application needs it
     from server.routes.queue import get_worker
     get_worker().start()          # recovers interrupted jobs, then works the queue
     from intelligence import prep
     prep.start_background()       # prep for cards entering an interview/offer stage
     from core import notifier
     notifier.start_background()   # e-mail / Telegram when the agent needs you
+    from core import daily_search
+    daily_search.start_background()   # Settings > Job search > Search every day at
+    from core import backup
+    backup.start_background()         # Settings > You & alerts > Backups: one a day while the app is open
     llm = provider_info()
-    logger.info(f"Starting Apex Job Agent UI → http://localhost:{cfg.APP_PORT}")
+    logger.info(f"Apex engine on 127.0.0.1:{cfg.APP_PORT}"
+                + (" (developer mode: open http://localhost:3000)" if cfg.DEV_BROWSER else " for the Apex window"))
     logger.info(f"LLM: {llm['provider']} / {llm['model']}")
     logger.info(f"Dry run: {cfg.DRY_RUN}")
-    logger.info("Press Ctrl+C to stop.")
 
-    # proxy_headers=False: never take the client address from X-Forwarded-For. uvicorn
-    # trusts it from loopback by default, and the --dev-ui Next proxy relays the
-    # client's own header from loopback, which let a client pick its login-throttle
-    # identity. Behind a real reverse proxy, set TRUSTED_PROXY_IPS to that proxy.
-    trusted = os.getenv("TRUSTED_PROXY_IPS", "").strip()
-    config = uvicorn.Config(app, host=cfg.APP_HOST, port=cfg.APP_PORT,
-                            log_level="warning",
-                            proxy_headers=bool(trusted),
-                            forwarded_allow_ips=trusted or None)
+    # Loopback only, and never take the client address from X-Forwarded-For (the --dev-ui
+    # Next proxy relays a client's own header from loopback).
+    config = uvicorn.Config(app, host="127.0.0.1", port=cfg.APP_PORT, log_level="warning",
+                            proxy_headers=False)
     # main.py's _signal_handler keeps Ctrl+C: uvicorn's own handler would wait forever for
     # the live-updates stream to close (core/shutdown.make_server).
     server = make_server(config)
@@ -207,25 +212,6 @@ def run_pipeline(quick: bool = False):
     _mark_search_run()                       # the Today page's get-started checklist
     logger.info(f"Pipeline complete: {stats}")
     return stats
-
-
-def run_scheduled():
-    from apscheduler.schedulers.background import BackgroundScheduler
-    from apscheduler.triggers.cron import CronTrigger
-
-    schedule_time = os.getenv("SCHEDULE_TIME", "09:00")
-    timezone      = os.getenv("TIMEZONE",      "Asia/Kolkata")
-    hour, minute  = schedule_time.split(":")
-
-    scheduler = BackgroundScheduler()
-    scheduler.add_job(
-        run_pipeline,
-        CronTrigger(hour=int(hour), minute=int(minute), timezone=timezone),
-        id="daily_pipeline",
-    )
-    scheduler.start()
-    logger.info(f"Scheduled daily pipeline at {schedule_time} {timezone}")
-    start_server()
 
 
 def parse_resume_cmd():
@@ -252,13 +238,12 @@ if __name__ == "__main__":
     except (AttributeError, ValueError):
         pass  # SIGTERM not available on some platforms
 
-    parser = argparse.ArgumentParser(description="Apex Job Agent")
+    parser = argparse.ArgumentParser(description="The Apex engine (the desktop app starts it)")
     parser.add_argument("--pipeline",  action="store_true", help="Run search pipeline once")
     parser.add_argument("--quick",     action="store_true", help="Quick pipeline mode")
-    parser.add_argument("--schedule",  action="store_true", help="Web UI + daily schedule")
     parser.add_argument("--parse",     action="store_true", help="Parse resume.pdf")
     parser.add_argument("--dev-ui",    action="store_true",
-                        help="Also run the Next.js dev server (hot reload) in this terminal")
+                        help="Development: also run the Next.js dev server (hot reload), UI in a browser")
     args = parser.parse_args()
 
     # Started by the desktop app (desktop/src-tauri): follow it if it goes away.
@@ -271,7 +256,5 @@ if __name__ == "__main__":
         parse_resume_cmd()
     elif args.pipeline:
         run_pipeline(quick=args.quick)
-    elif args.schedule:
-        run_scheduled()
     else:
         start_server(dev_ui=args.dev_ui)

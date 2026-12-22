@@ -1,8 +1,8 @@
 // frontend/src/components/layout/SearchProgress.jsx
 //
 // Job-search progress, two ways:
-//   SearchBar    a thin bar across the top of every page plus a status pill while a search
-//                runs; a toast with the result when it finishes
+//   SearchBar    a thin bar across the top of every page while a search runs (the live strip in
+//                the top bar says what it is doing); a note with the result when it finishes
 //   SearchSteps  the full picture on Today: every phase with its done/total and jobs found,
 //                what it is doing right now, elapsed time, and the last log lines
 // Both read lib/pipeline (one shared poller of GET /api/pipeline/status).
@@ -10,15 +10,15 @@
 import { useCallback, useState } from 'react'
 import Link from 'next/link'
 import { AnimatePresence, motion } from 'motion/react'
-import { Check, Loader2, Minus, X } from 'lucide-react'
+import { Check, Loader2, Minus, X } from '@/components/icons'
 import { fmtElapsed, useOnSearchFinished, usePipeline } from '@/lib/pipeline'
 
 const summary = s => {
   const st = s?.stats || {}
-  if (st.kind === 'score') return s?.error ? `Scoring failed: ${s.error}` : `Scoring ${s?.cancelled ? 'cancelled' : 'finished'} — ${st.scored ?? 0} jobs scored by AI`
+  if (st.kind === 'score') return s?.error ? `Scoring failed: ${s.error}` : `Scoring ${s?.cancelled ? 'cancelled' : 'finished'}, ${st.scored ?? 0} jobs scored by AI`
   if (s?.error) return `Search failed: ${s.error}`
-  if (s?.cancelled) return `Search cancelled — ${st.new_added ?? s.new ?? 0} new jobs saved`
-  return `Search finished — ${st.total_found ?? s?.found ?? 0} found, ${st.new_added ?? s?.new ?? 0} new`
+  if (s?.cancelled) return `Search stopped, ${st.new_added ?? s.new ?? 0} new jobs saved`
+  return `Search finished, ${st.total_found ?? s?.found ?? 0} found, ${st.new_added ?? s?.new ?? 0} new`
 }
 
 export function SearchBar() {
@@ -39,20 +39,12 @@ export function SearchBar() {
         )}
       </AnimatePresence>
       <AnimatePresence mode="wait">
-        {running && (
-          <motion.div key="pill" className="search-pill" role="status" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }}>
-            <Loader2 className="lucide spin" aria-hidden="true" />
-            <span className="sp-now">{s.cancelled ? 'Cancelling…' : s.current || 'Searching'}</span>
-            <span className="m">{s.percent}%, {s.found} found, {fmtElapsed(s.elapsed)}</span>
-            <Link href="/" className="m" style={{ textDecoration: 'underline' }}>details</Link>
-          </motion.div>
-        )}
         {!running && done && (
-          <motion.div key="done" className={`search-pill ${done.error ? 'err' : 'ok'}`} role="status" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }}>
-            {done.error ? <X className="lucide" aria-hidden="true" /> : <Check className="lucide" aria-hidden="true" />}
+          <motion.div key="done" className={`search-pill glass ${done.error ? 'err' : 'ok'}`} role="status" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }}>
+            {done.error ? <X className="ic" aria-hidden="true" /> : <Check className="ic" aria-hidden="true" />}
             <span className="sp-now">{summary(done)}</span>
             {!done.error && <Link href="/applications" className="m" style={{ textDecoration: 'underline' }}>open</Link>}
-            <button className="btn sm ghost" aria-label="Dismiss" onClick={() => setDone(null)}><X className="lucide" /></button>
+            <button className="btn sm ghost" aria-label="Dismiss" onClick={() => setDone(null)}><X className="ic" /></button>
           </motion.div>
         )}
       </AnimatePresence>
@@ -77,7 +69,7 @@ export function SearchSteps() {
         const Icon = ICON[p.status]
         return (
           <li key={p.key} data-phase={p.key} data-status={p.status}>
-            <span className="ph-ic">{Icon ? <Icon className={`lucide ${p.status === 'running' ? 'spin' : ''}`} aria-hidden="true" /> : null}</span>
+            <span className="ph-ic">{Icon ? <Icon className={`ic ${p.status === 'running' ? 'spin' : ''}`} aria-hidden="true" /> : null}</span>
             <span>{p.label}</span>
             <span className="spacer" />
             {p.total > 0 && <span className="m">{p.done}/{p.total}</span>}

@@ -223,9 +223,12 @@ class ProfileDB:
             return r["field_value"] if r else default
 
     def get_all(self) -> dict[str, str]:
+        from core import redact
         with self._conn() as c:
             rows = c.execute("SELECT field_key, field_value FROM profile_fields").fetchall()
-            return {r["field_key"]: r["field_value"] for r in rows}
+            out = {r["field_key"]: r["field_value"] for r in rows}
+        redact.remember_profile(out)                   # your contact details stay out of the logs
+        return out
 
     def answered_values(self) -> dict[str, str]:
         """The facts a person actually provided: every non-empty value EXCEPT
@@ -296,6 +299,8 @@ class ProfileDB:
     # ── Write ─────────────────────────────────────────────────────
 
     def set(self, key: str, value: str, source: str = "user"):
+        from core import redact
+        redact.remember_profile({key: value})
         now = datetime.now().isoformat()
         with self._conn() as c:
             old = c.execute("SELECT field_value FROM profile_fields WHERE field_key=?",

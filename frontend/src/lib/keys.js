@@ -16,3 +16,12 @@ export function useModKey() {
   useEffect(() => { if (isMac()) setMod('⌘') }, [])
   return mod
 }
+
+// Enter that should act (save, send, run): not the Enter that confirms a word being typed
+// with an input method (Japanese, Chinese, Korean…). isComposing is the standard check;
+// keyCode 229 covers Safari/WebKit, which ends the composition before that keydown arrives.
+export function isEnter(e) {
+  if (e.key !== 'Enter') return false
+  const n = e.nativeEvent || e
+  return !(n.isComposing || n.keyCode === 229)
+}

@@ -230,6 +230,9 @@ class FormAdapter(Adapter):
 
     def fill(self, page, fields, resume_path: Path | None):
         filled, failed = [], []
+        # Uploads first: the site may read the resume and type over the other fields,
+        # and the final read-back below catches any that it still changed.
+        fields = sorted(fields, key=lambda f: 0 if (f.field_type or "").lower() == "file" else 1)
         for f in fields:
             ftype = (f.field_type or "").lower()
             if ftype == "file":
@@ -251,7 +254,34 @@ class FormAdapter(Adapter):
                 logger.debug(f"  [Adapter {self.name}] could not fill {f.label!r}: {e}")
             (filled if ok else failed).append(f)
             pause()
-        return filled, failed
+        return self._verify(page, filled, failed)
+
+    def _holds(self, page, f) -> bool:
+        """Whether the page still holds a filled text field's / select's value."""
+        ftype = (f.field_type or "").lower()
+        if f.meta.get("combobox") or ftype not in ("text", "email", "tel", "url", "number", "date", "textarea", "select"):
+            return True
+        from applier.form_filler import holds
+        try:
+            return holds(page.locator(f.selector).first, ftype, f.fill_value())
+        except Exception:
+            return True
+
+    def _verify(self, page, filled, failed):
+        """Read every filled field back once everything is filled; refill one the
+        page changed since, and report it failed if it still doesn't hold."""
+        ok, bad = [], list(failed)
+        for f in filled:
+            if self._holds(page, f):
+                ok.append(f)
+                continue
+            logger.info(f"  [Adapter {self.name}] {f.label!r} changed after it was filled; filling it again")
+            try:
+                again = self._fill_one(page, f, f.fill_value()) and self._holds(page, f)
+            except Exception:
+                again = False
+            (ok if again else bad).append(f)
+        return ok, bad
 
     def submit(self, page, dry_run: bool) -> bool:
         button = None

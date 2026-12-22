@@ -144,7 +144,7 @@ class ApplierUsesTheFormTests(unittest.TestCase):
         from applier.runner_hub import RunnerHub
         from db.runner_db import RunnerTokenStore
         self.db.transition(self.jid, "preparing")
-        tok = RunnerTokenStore(1, Path(self.tmp.name) / "jobs.db").create("laptop", now=1000.0)
+        tok = {"id": RunnerTokenStore(1, Path(self.tmp.name) / "jobs.db").builtin_id(now=1000.0)}
         hub = RunnerHub(1, Path(self.tmp.name) / "jobs.db", clock=lambda: 1000.0, waiter=lambda s: None)
         hub.enqueue(self.db.get_by_id(self.jid), "apply", {})
         task = hub.claim(tok["id"], 0)

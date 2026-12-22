@@ -9,10 +9,14 @@ step by step later (see the roadmap).
 
 1. The app opens a window with a short "Starting Apex" screen (`splash/`).
 2. It starts the engine on a free local port (127.0.0.1 only), with your data in
-   `%APPDATA%\com.apex.desktop` on Windows (`APEX_HOME`).
-3. When the engine answers, the window loads its UI. Links to job postings and other
-   sites open in your normal browser.
-4. Closing the window keeps Apex running in the tray, so queued applications keep going.
+   `%APPDATA%\com.apex.desktop` on Windows (`APEX_HOME`) and a random token made for this
+   launch (`APEX_DESKTOP_TOKEN`). The engine answers nothing without it
+   (`server/desktop_gate.py`): typing its address into a browser gets "Apex runs in its own window".
+3. When the engine answers, the window lets itself in with the token and loads the UI. Links to
+   job postings and other sites open in your normal browser. Application forms are filled in a
+   browser window the engine's built-in runner opens (the browser you pick in Settings).
+4. Closing the window keeps Apex running in the tray, so queued applications and the daily
+   search keep going.
    **Quit Apex** in the tray menu stops it. If the app ever crashes, the engine notices
    and stops itself within a few seconds.
 5. In an installed build, Apex checks for updates on start and asks before installing one.
@@ -22,6 +26,10 @@ The engine's pages get no access to Tauri commands (`src-tauri/capabilities/`).
 ## Run it while developing
 
 Prerequisites: Rust (rustup), Node 20.9+, and the Apex Python environment from the main README.
+On Windows the MSVC toolchain is the one Tauri supports and the release build uses
+(`rustup default stable-x86_64-pc-windows-msvc`, with Visual Studio Build Tools' "Desktop
+development with C++"). The GNU toolchain (MinGW / WinLibs) works too, as long as the
+crate stays rlib-only (see Cargo.toml).
 
 ```powershell
 cd desktop
@@ -53,7 +61,7 @@ To build in "Apex account & sync" for a local build, set `APEX_CLOUD_URL` and
 a fresh install has no `.env` to read them from).
 
 Pushing a version tag (`git tag v0.1.0 && git push --tags`) builds the same thing on GitHub
-(`.github/workflows/desktop-release.yml`), adds ApexRunner.exe, and attaches everything to a
+(`.github/workflows/desktop-release.yml`) and attaches everything to a
 draft release.
 
 ## Before the first public release

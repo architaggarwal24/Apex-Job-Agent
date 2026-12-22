@@ -70,6 +70,8 @@ async def queue(data: dict, uid: int = Depends(require_owner)):
     result = queue_worker.queue_jobs(JobsDB(user_id=uid), SettingsDB.get(), _job_ids(data))
     if result["queued"]:
         get_worker().wake()
+        from server.routes.questions import start_prefetch
+        start_prefetch(uid)                  # read their forms ahead: "Questions for you"
     return JSONResponse(result)
 
 

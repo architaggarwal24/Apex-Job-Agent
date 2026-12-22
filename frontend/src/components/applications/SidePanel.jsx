@@ -9,12 +9,12 @@
 // hears an event for this job (`version`).
 'use client'
 import { motion } from 'motion/react'
-import { ExternalLink, X } from 'lucide-react'
+import { ExternalLink, X } from '@/components/icons'
 import { EASE } from '@/lib/motion'
 import { useCallback, useEffect, useState } from 'react'
 import { api, send } from '@/lib/api'
 import { safeHref } from '@/lib/live'
-import { STAGES, applyHost, reasonLabel, stageLabel } from '@/lib/stages'
+import { STAGES, applyHost, sourceName, stageLabel } from '@/lib/stages'
 import { QUEUEABLE, SKIPPABLE } from '@/lib/triage'
 import HuntTab from './HuntTab'
 import PrepTab from './PrepTab'
@@ -22,10 +22,12 @@ import ApplyTab from './ApplyTab'
 import ReviewPanel from './ReviewPanel'
 import Ghostwriter from './Ghostwriter'
 import { Sc, age } from './InboxList'
+import Trail from './Trail'
+import Flap from '@/components/ui/Flap'
+import { flapOf, toneOf, whyOf } from '@/lib/board'
 import { SkeletonCard } from '@/components/layout/Skeleton'
 
 const when = s => (s ? String(s).replace('T', ' ').slice(0, 16) : '')
-
 function defaultTab(stage) {
   if (stage === 'ready_for_review') return 'review'
   if (['preparing', 'needs_you', 'failed'].includes(stage)) return 'actions'
@@ -45,8 +47,20 @@ function Overview({ app, job, onChanged, flash }) {
   }
   return (
     <>
+      <Trail app={app} />
       {app.error_message && <div className="alert">{app.error_message}</div>}
       <div className="pn-why"><b>Why this score: </b>{app.ai_score_reason || app.fit_reason || 'Not scored yet.'}</div>
+      {(app.score_detail?.pros?.length > 0 || app.score_detail?.cons?.length > 0) && (
+        <div className="pn-sec pn-points" data-score-points>
+          {app.score_detail.pros?.length > 0 && <div><div className="pn-h">Matches</div>
+            <ul className="pn-list">{app.score_detail.pros.map((p, i) => <li key={i}>{p}</li>)}</ul></div>}
+          {app.score_detail.cons?.length > 0 && <div><div className="pn-h">Gaps</div>
+            <ul className="pn-list gaps">{app.score_detail.cons.map((p, i) => <li key={i}>{p}</li>)}</ul></div>}
+        </div>)}
+      {app.also_seen?.length > 0 && (
+        <div className="pn-sec m" data-also-seen>Also listed on {app.also_seen.map((s, i) => (
+          <span key={s.url}>{i ? ', ' : ''}{safeHref(s.url) ? <a className="link-btn" href={safeHref(s.url)} target="_blank" rel="noreferrer">{sourceName(s.source)}</a> : sourceName(s.source)}</span>))}.
+          Saved once, so you only apply once.</div>)}
       {job?.brief && <div className="pn-sec"><div className="pn-h">AI brief</div><div className="pn-text">{job.brief}</div></div>}
       <div className="pn-sec"><div className="pn-h">About the role</div>
         <div className="pn-text pn-desc">{app.description || <span className="m">No description saved.</span>}</div></div>
@@ -70,14 +84,14 @@ function Overview({ app, job, onChanged, flash }) {
 function Timeline({ events }) {
   if (!events?.length) return <div className="m">No events yet.</div>
   return (
-    <ol className="tl">{[...events].reverse().map(e => {
+    <ol className="tl">{events.toReversed().map(e => {
       const d = e.detail || {}
       const text = d.message || d.note || d.reason || ''
       return (
         <li key={e.id} className={`tl-${e.kind}`}>
           <div className="m">{when(e.at)}, {e.actor}</div>
           <div>{e.kind === 'step' ? <b>{text || d.step}</b>
-            : <><b>{e.from_stage ? `${stageLabel(e.from_stage)} → ` : ''}{stageLabel(e.to_stage)}</b>{e.kind === 'migrated' ? ' (migrated)' : ''}{text ? ` — ${text}` : ''}</>}</div>
+            : <><b>{e.from_stage ? `${stageLabel(e.from_stage)} to ` : ''}{stageLabel(e.to_stage)}</b>{e.kind === 'migrated' ? ' (migrated)' : ''}{text ? `: ${text}` : ''}</>}</div>
           {e.screenshot && <a className="link-btn" href={`/screenshots/${encodeURIComponent(e.screenshot)}`} target="_blank" rel="noreferrer">screenshot</a>}
         </li>)
     })}</ol>
@@ -101,36 +115,36 @@ function Notes({ jobId, notes, onChanged, flash }) {
 }
 
 
-function Header({ app, onClose, onQueue, onSkip, owner }) {
+const ago = at => { const a = age(at); return a === 'now' ? 'Just now' : a ? `${a} ago` : '–' }
+
+// `bare`: the Review tab shows the fit in its own ring, so the fact strip would repeat it.
+function Header({ app, onClose, onQueue, onSkip, owner, bare }) {
   const href = safeHref(app.url)
   const form = app.apply_url && app.apply_url !== app.url ? safeHref(app.apply_url) : ''
   return (
     <>
       <header className="pn-top">
         <div style={{ minWidth: 0 }}>
-          <div className="pn-title">{app.title}</div>
-          <div className="pn-sub"><span>{app.company}</span>{app.location && <span>{app.location}</span>}<span className="mono">{app.source}</span>
-            <span className="chip">{stageLabel(app.stage)}</span>
-            {app.stage === 'needs_you' && <span className="badge b-wait">⚠ {reasonLabel(app.blocked_reason)}</span>}
-            {app.stale && <span className="badge b-wait" title="Waiting longer than this stage's limit">stale</span>}</div>
+          <div className="pn-now"><Flap tone={toneOf(app.stage)} live={app.stage === 'preparing'}>{flapOf(app)}</Flap><span>{whyOf(app)}</span></div>
+          <h2 className="pn-title">{app.title}</h2>
+          <p className="pn-sub">{app.company}{app.location ? `, ${app.location}` : ''}{app.salary ? `, ${app.salary}` : ''}</p>
+          {(href || form) && <p className="pn-links">
+            {href && <a className="link-btn" href={href} target="_blank" rel="noopener noreferrer">Posting <ExternalLink className="ic" aria-hidden="true" /></a>}
+            {form && <a className="link-btn" href={form} target="_blank" rel="noopener noreferrer" title="The company's own form - no job-board account needed">Company form <ExternalLink className="ic" aria-hidden="true" /></a>}</p>}
         </div>
-        <button className="btn sm ghost" onClick={onClose} aria-label="Close panel" title="Close (Esc)"><X className="lucide" /></button>
+        <button className="tool" onClick={onClose} aria-label="Close panel" title="Close (Esc)"><X className="ic" /></button>
       </header>
-      <div className="pn-quick">
+      {((onQueue && QUEUEABLE.includes(app.stage)) || (onSkip && SKIPPABLE.includes(app.stage))) && <div className="pn-quick">
         {onQueue && QUEUEABLE.includes(app.stage) &&
-          <button className="btn primary" disabled={!owner} title={owner ? 'Queue it: the agent applies when its turn comes' : 'Only the owner account can queue applications.'}
+          <button className="btn call" disabled={!owner} title={owner ? 'Queue it: the agent applies when its turn comes' : 'Only the owner account can queue applications.'}
                   onClick={() => onQueue(app.job_id)}>Queue <kbd>Q</kbd></button>}
         {onSkip && SKIPPABLE.includes(app.stage) && <button className="btn" onClick={() => onSkip(app.job_id)}>Skip <kbd>X</kbd></button>}
-        {href && <a className="btn" href={href} target="_blank" rel="noopener noreferrer">Posting <ExternalLink className="lucide" /></a>}
-        {form && <a className="btn" href={form} target="_blank" rel="noopener noreferrer" title="The company's own form - no job-board account needed">
-          Company form <ExternalLink className="lucide" /></a>}
-      </div>
-      <div className="pn-facts">
+      </div>}
+      {!bare && <div className="pn-facts">
         <div><small>Fit</small><b><Sc n={app.fit !== undefined ? app.fit : app.ai_score} kind={app.fit_kind} /></b></div>
-        <div><small>Applies on</small><b title={form ? 'no job-board account needed' : ''}>{form ? applyHost(app.apply_url) : app.source || '—'}</b></div>
-        <div><small>{app.salary ? 'Salary' : app.posted_at ? 'Posted' : 'Found'}</small>
-          <b>{app.salary || (app.posted_at ? `${age(app.posted_at)} ago` : `${age(app.found_at)} ago`)}</b></div>
-      </div>
+        <div><small>Applies on</small><b title={form ? 'no job-board account needed' : ''}>{form ? applyHost(app.apply_url) : sourceName(app.source)}</b></div>
+        <div><small>{app.posted_at ? 'Posted' : 'Found'}</small><b>{ago(app.posted_at || app.found_at)}</b></div>
+      </div>}
     </>
   )
 }
@@ -149,6 +163,7 @@ export default function SidePanel({ jobId, version, onClose, onChanged, onNextRe
     } catch (e) { setErr(e.status === 404 ? 'This application no longer exists.' : e.message) }
   }, [jobId])
   useEffect(() => { load() }, [load, version])
+  useEffect(() => { setTab('') }, [jobId])               // another job: the tab that fits its stage
   // A card that moves into or out of review switches to the tab that fits it.
   const [lastStage, setLastStage] = useState('')
   useEffect(() => {
@@ -163,15 +178,15 @@ export default function SidePanel({ jobId, version, onClose, onChanged, onNextRe
 
   return (
     <motion.aside className={`panel ${inline ? 'inline' : 'overlay'}`} aria-label="Application details"
-      initial={{ opacity: 0, x: inline ? 0 : 32 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, transition: { duration: 0.12 } }} transition={{ duration: 0.18, ease: EASE }}>
-      {err ? <><header className="pn-top"><span /><button className="btn sm ghost" onClick={onClose} aria-label="Close panel"><X className="lucide" /></button></header><div className="empty">{err}</div></>
+      initial={{ opacity: 0, x: 24 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 12, transition: { duration: 0.11 } }} transition={{ duration: 0.2, ease: EASE }}>
+      {err ? <><header className="pn-top"><span /><button className="btn sm ghost" onClick={onClose} aria-label="Close panel"><X className="ic" /></button></header><div className="empty">{err}</div></>
         : !app ? <div style={{ padding: '1.25rem' }}><SkeletonCard lines={6} label="Loading the job" /></div> : (
         <>
-          <Header app={app} onClose={onClose} onQueue={onQueue} onSkip={onSkip} owner={owner} />
-          <nav className="tabs pn-tabs" role="tablist">
+          <Header app={app} onClose={onClose} onQueue={onQueue} onSkip={onSkip} owner={owner} bare={tab === 'review'} />
+          <nav className="tabs pn-tabs" role="tablist" aria-label="Details">
             {tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={`tab ${tab === k ? 'on' : ''}`} onClick={() => setTab(k)}>{l}</button>)}
           </nav>
-          <div className="pn-body">
+          <div className={`pn-body ${tab === 'review' ? 'review' : ''}`}>
             {tab === 'overview' && <Overview app={app} job={job} onChanged={changed} flash={flash} />}
             {tab === 'timeline' && <Timeline events={app.events} />}
             {tab === 'notes' && <Notes jobId={jobId} notes={job?.notes} onChanged={changed} flash={flash} />}

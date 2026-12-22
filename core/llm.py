@@ -82,6 +82,12 @@ def chat(messages: list[dict], system: str = "", max_tokens: int = 4096,
         logger.error(f"[LLM] Call failed: {e}")
         raise RuntimeError(f"LLM call failed ({s.get('provider','?')}): {e}") from e
 
+    try:
+        from core import usage
+        sent = len(system or "") + sum(len(str(m.get("content") or "")) for m in messages)
+        usage.record_text(s.get("provider", "?"), s.get("model", "?"), sent, len(raw or ""), usage.caller_purpose())
+    except Exception:
+        pass
     raw = raw.strip()
     if expect_json:
         raw = re.sub(r"^```(?:json)?\s*\n?", "", raw)
@@ -106,7 +112,7 @@ def chat_json(messages: list[dict], system: str = "", max_tokens: int = 4096) ->
         try:
             return json.loads(raw2)
         except json.JSONDecodeError as e:
-            logger.error(f"[LLM] Still invalid JSON: {raw2[:200]}")
+            logger.error(f"[LLM] Still invalid JSON ({len(raw2 or '')} characters back)")
             raise ValueError(f"LLM returned invalid JSON: {e}") from e
 
 
@@ -137,7 +143,12 @@ def _call_anthropic(messages, system, max_tokens, temperature, s) -> str:
 
 def _gemini_client(api_key: str, timeout_s: float | None = None):
     """A google-genai client (the current Gemini SDK). Each client carries its own key -
-    nothing process-wide - so a throwaway client for testing can't touch the live one."""
+    nothing process-wide - so a throwaway client for testing can't touch the live one.
+
+    Keep the CLIENT in a variable while you use it: genai.Client closes its connection
+    when it is garbage-collected, and `_gemini_client(k).models.x(...)` drops it as soon as
+    `.models` is read - the call then fails with "Cannot send a request, as the client has
+    been closed"."""
     from google import genai
     from google.genai import types
     http = types.HttpOptions(timeout=int(timeout_s * 1000)) if timeout_s else None
@@ -243,7 +254,8 @@ def test_connection(cfg: dict) -> dict:
             text = r.content[0].text if r.content else ""
         elif cfg["type"] == "gemini":
             from google.genai import types
-            r = _gemini_client(cfg["api_key"], TEST_TIMEOUT).models.generate_content(
+            client = _gemini_client(cfg["api_key"], TEST_TIMEOUT)      # held: see _gemini_client
+            r = client.models.generate_content(
                 model=cfg["model"], contents=_gemini_contents(prompt),
                 config=types.GenerateContentConfig(max_output_tokens=256))
             text = r.text or ""
@@ -272,8 +284,9 @@ def list_models(cfg: dict) -> list[str]:
                                    "run: pip install -U anthropic")
             ids = [m.id for m in c.models.list(limit=100)]
         elif cfg["type"] == "gemini":
+            client = _gemini_client(cfg["api_key"], LIST_TIMEOUT)      # held: see _gemini_client
             ids = [(m.name or "").removeprefix("models/")
-                   for m in _gemini_client(cfg["api_key"], LIST_TIMEOUT).models.list()
+                   for m in client.models.list()
                    if "generateContent" in (getattr(m, "supported_actions", None) or [])]
         else:
             ids = [m.id for m in _openai_client_for(cfg).models.list()]

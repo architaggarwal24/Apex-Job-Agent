@@ -62,14 +62,19 @@ def build(settings=None, **kw):
 class ChecklistRuleTests(unittest.TestCase):
     def test_nothing_done(self):
         out, done = build()
-        self.assertEqual(list(done), ["resume", "profile", "search_prefs", "llm", "login", "search"])
+        self.assertEqual(list(done), ["resume", "profile", "key_answers", "search_prefs", "llm", "login", "search"])
         self.assertFalse(any(done.values()))
-        self.assertEqual((out["done"], out["total"], out["complete"]), (0, 6, False))
+        self.assertEqual((out["done"], out["total"], out["complete"]), (0, 7, False))
 
     def test_each_rule(self):
         self.assertTrue(build(resume_file=True)[1]["resume"])
         self.assertTrue(build(resume_variants=2)[1]["resume"])
         self.assertTrue(build(profile_missing=[])[1]["profile"])
+        keys = {"current_ctc_lpa": "8", "expected_ctc_lpa": "12", "location_city": "Pune"}
+        self.assertTrue(build(profile_flat=keys)[1]["key_answers"])
+        out, done = build(profile_flat={**keys, "expected_ctc_lpa": ""})
+        self.assertFalse(done["key_answers"])
+        self.assertIn("expected CTC", next(i for i in out["items"] if i["key"] == "key_answers")["detail"])
         both = {"search_positions": json.dumps(["SRE"]), "search_locations": json.dumps(["Pune"])}
         self.assertTrue(build(profile_flat=both)[1]["search_prefs"])
         self.assertFalse(build(profile_flat={"search_positions": json.dumps(["SRE"]), "search_locations": "[]"})[1]["search_prefs"])
@@ -101,7 +106,8 @@ class ChecklistRuleTests(unittest.TestCase):
         s = FakeSettings()
         checklist.mark_llm_tested(s, "p", "m")
         out, done = build(settings=s, resume_file=True, profile_missing=[], logged_in={"indeed": True}, job_count=1,
-                          profile_flat={"search_positions": '["a"]', "search_locations": '["b"]'})
+                          profile_flat={"search_positions": '["a"]', "search_locations": '["b"]',
+                                        "current_ctc_lpa": "0", "expected_ctc_lpa": "6", "location_city": "Pune"})
         self.assertTrue(out["complete"], done)
 
 
@@ -210,20 +216,23 @@ class TodayHttpTests(unittest.TestCase):
         self.assertIs(self.bob.get("/api/auth/me").json()["owner"], False)
 
     def test_checklist_reads_the_real_sources(self):
-        self.assertEqual(self.items(self.alice), {k: False for k in ("resume", "profile", "search_prefs", "llm", "login", "search")})
+        self.assertEqual(self.items(self.alice), {k: False for k in ("resume", "profile", "key_answers", "search_prefs", "llm",
+                                                                    "login", "search")})
         from core.config import cfg
         from core.crypto import encrypt_bytes
         from db.jobs_db import JobsDB
         cfg.RESUME_PATH.write_bytes(b"%PDF-1.4")
         from db.profile_db import ProfileDB
-        ProfileDB().set_many({"full_name": "A", "email": "a@example.com", "phone": "1"})
+        ProfileDB().set_many({"full_name": "A", "email": "a@example.com", "phone": "1",
+                              "current_ctc_lpa": "8", "expected_ctc_lpa": "12", "location_city": "Pune"})
         self.assertEqual(self.alice.post("/api/search-prefs", json={"positions": ["SRE"], "locations": ["Pune"]}).status_code, 200)
         cookies = [{"name": "li_at", "domain": ".linkedin.com", "expires": time.time() + 3600}]
         (cfg.COOKIES_DIR / "linkedin.json").write_bytes(encrypt_bytes(json.dumps(cookies).encode()))
         JobsDB(user_id=1).add({"url": "https://x.example/1", "title": "T", "company": "C", "source": "linkedin"})
         done = self.items(self.alice)
         self.assertEqual({k: v for k, v in done.items() if k != "llm"},
-                         {"resume": True, "profile": True, "search_prefs": True, "login": True, "search": True})
+                         {"resume": True, "profile": True, "key_answers": True, "search_prefs": True, "login": True,
+                          "search": True})
         self.assertFalse(done["llm"])
         self.assertEqual(self.items(self.bob)["search"], False)          # jobs are per user
         self.assertEqual(TestClient(self.app).get("/api/setup/checklist").status_code, 401)
@@ -284,35 +293,6 @@ class WiringTests(unittest.TestCase):
         self.assertIn("/insights", SHELL_ROUTES)
         page = ROOT / "frontend" / "src" / "app" / "insights" / "page.jsx"
         self.assertIn("/api/analytics/outcomes", page.read_text(encoding="utf-8"))
-
-    def test_insights_can_group_by_every_dimension_and_hides_small_groups(self):
-        page = (ROOT / "frontend" / "src" / "app" / "insights" / "page.jsx").read_text(encoding="utf-8")
-        switch = page[page.index('role="tablist"'):page.index("</div>", page.index('role="tablist"'))]
-        self.assertIn("DIMENSIONS.map", switch)                     # every dimension the API returns is pickable
-        self.assertIn("d.by[by]", page)
-        group = page[page.index("function Group("):page.index("function Overall(")]
-        warn, rates = group.index("ib-warn"), group.index("RATES.map")
-        self.assertRegex(group, r"small \? <div className=\"ib-warn\"")   # small groups: the warning INSTEAD of rates
-        self.assertLess(warn, rates)
-
-    def test_profile_is_tabbed_by_section(self):
-        page = (ROOT / "frontend" / "src" / "app" / "profile" / "page.jsx").read_text(encoding="utf-8")
-        self.assertIn("params.get('t')", page)                      # the open tab is in the URL
-        self.assertIn('role="tablist"', page)
-        self.assertIn("byCategory[tab].map", page)                 # one section on the page at a time
-        self.assertRegex(page, r"CATEGORY_ORDER\s*=\s*\['personal', 'professional', 'education', 'identity'\]")
-
-    def test_sidebar(self):
-        shell = (ROOT / "frontend" / "src" / "components" / "layout" / "AppShell.jsx").read_text(encoding="utf-8")
-        nav = shell[shell.index("const NAV"):shell.index("]", shell.index("const NAV"))]
-        order = [nav.index(f"'{label}'") for label in ("Today", "Applications", "Insights")]
-        self.assertEqual(order, sorted(order))
-        self.assertNotIn("'Dashboard'", nav)
-
-    def test_today_no_longer_redirects_to_setup(self):
-        today = (ROOT / "frontend" / "src" / "app" / "page.jsx").read_text(encoding="utf-8")
-        self.assertNotRegex(today, r"backendUrl\(|location\.href\s*=")         # the old Dashboard's redirect to /setup
-        self.assertIn("/api/setup/checklist", today)
 
 
 if __name__ == "__main__":

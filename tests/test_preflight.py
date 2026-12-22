@@ -63,14 +63,18 @@ class Base(unittest.TestCase):
         self.tmp.cleanup()
 
     def add(self, db=None, *, title=None, company=None, source="linkedin",
-            salary="", description="", url=None):
+            salary="", description="", url=None, location=None):
         """A job. Title and company default to something unique, because the
-        database refuses a second job with the same title+company+source."""
+        database refuses a second job with the same title+company+source. Each
+        gets its own place too: the same title+company in the SAME place from
+        another source is merged into the first when it is saved, and these
+        tests are about the same role that still went out another way."""
         db = db or self.alice
         self.n += 1
         jid = db.add({"url": url or f"https://example.com/{db.user_id}/{self.n}",
                       "title": title if title is not None else f"Role {self.n}",
                       "company": company if company is not None else f"Company {self.n}",
+                      "location": location if location is not None else f"Place {self.n}",
                       "source": source, "salary": salary, "description": description})
         self.assertIsNotNone(jid, "the test's own job was refused as a duplicate")
         return jid
@@ -361,7 +365,8 @@ class RunTests(Base):
     def test_every_rule_code_is_one_the_module_declares(self):
         seen = {self.pre(self.add(company="Acme"), Settings(company_blacklist="Acme")).rule,
                 self.pre(self.add(salary="1 LPA"), Settings(min_salary_lpa="9")).rule,
-                self.pre(self.add(), fetch=Fetch(404)).rule}
+                self.pre(self.add(), fetch=Fetch(404)).rule,
+                self.pre(self.add(title="Sales Lead"), Settings(skip_title_words="sales")).rule}
         old = self.add(source="naukri", title="X", company="Y")
         self.alice.transition(old, "submitted")
         seen.add(self.pre(self.add(title="X", company="Y")).rule)

@@ -58,7 +58,7 @@ $('go').onclick = async () => {
   $('go').disabled = false
   if (!r) return show('no-runner')
   if (r.status === 401) { await api.storage.local.remove('apexKey'); return show('pair') }
-  if (r.status !== 200) { $('copy-err').textContent = r.body.error || 'The runner did not take them'; return }
+  if (r.status !== 200) { $('copy-err').textContent = r.body.error || 'Apex did not take them'; return }
   $('done').textContent = `Copied your logins for ${r.body.sites.join(', ')}. The Apex browser has them within half a minute.`
 }
 

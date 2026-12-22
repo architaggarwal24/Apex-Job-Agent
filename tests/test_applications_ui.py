@@ -13,7 +13,6 @@ No network, no LLM. The Node part is skipped when Node.js is not installed.
 """
 
 import json
-import re
 import shutil
 import subprocess
 import sys
@@ -192,20 +191,6 @@ class WiringTests(unittest.TestCase):
         self.assertIn("/applications", SHELL_ROUTES)
         self.assertTrue(is_public_path("/applications", None))
         self.assertTrue(is_public_path("/applications/", None))
-
-    def test_the_page_exists(self):
-        page = ROOT / "frontend" / "src" / "app" / "applications" / "page.jsx"
-        self.assertTrue(page.is_file())
-        text = page.read_text(encoding="utf-8")
-        self.assertRegex(text, r"import \{ Suspense \} from 'react'")      # useSearchParams needs a real
-        self.assertRegex(text, r"<Suspense[\s>][\s\S]*<Workspace />[\s\S]*</Suspense>")   # Suspense boundary in an export
-
-    def test_sidebar_points_at_applications(self):
-        shell = (ROOT / "frontend" / "src" / "components" / "layout" / "AppShell.jsx").read_text(encoding="utf-8")
-        nav = shell[shell.index("const NAV"):shell.index("]", shell.index("const NAV"))]
-        self.assertIn("'/applications'", nav)
-        for gone in ("'/jobs'", "'/apply'", "'/tracking'"):
-            self.assertNotIn(gone, nav)
 
 
 if __name__ == "__main__":

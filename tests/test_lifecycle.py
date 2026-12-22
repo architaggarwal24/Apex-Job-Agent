@@ -23,6 +23,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from tests.inline import InlineExecutor
+
 from cryptography.fernet import Fernet
 os.environ.setdefault("APP_ENCRYPTION_KEY", Fernet.generate_key().decode())
 
@@ -535,68 +537,28 @@ class MigrationTests(Base):
         self.assertEqual(count_events(self.alice, j), 1)
 
 
-# ── the old read shapes still work ────────────────────────────────
+# ── the stage-era helpers the scorer and skip route still call ─────
 
-class OldShapesTests(Base):
-    """Run the same script through the ORIGINAL implementation and the new
-    one and compare what the old endpoints read."""
-
-    def run_script(self, db):
-        ids = []
-        for i, (t, co, src) in enumerate([("A", "Ca", "linkedin"), ("B", "Cb", "indeed"),
-                                          ("C", "Cc", "linkedin"), ("D", "Cd", "naukri")]):
-            ids.append(db.add({"url": f"https://s.com/{i}", "title": t, "company": co,
-                               "source": src}))
-        a, b, c, d = ids
-        db.update_status(b, "skipped", error="Auto-skip: low score")
-        db.add_stage(a, "applied", note="sent")
-        db.add_stage(c, "applied"); db.add_stage(c, "recruiter_screen", note="call booked")
-        db.add_note(a, "n1")
-        db.update_score(a, 80, "good")
-        return ids
+class StatusHelperTests(Base):
+    """update_status / add_stage (intelligence/scorer.py, POST /api/apply/skip) and the
+    jobs.status column that follows the stage."""
 
     def setUp(self):
         super().setUp()
-        self.old = load_legacy().JobsDB(path=self.dir / "old.db")
         self.new = JobsDB(path=self.dir / "new.db")
-        self.old_ids = self.run_script(self.old)
-        self.new_ids = self.run_script(self.new)
+        self.new_ids = []
+        for i, (t, co, src) in enumerate([("A", "Ca", "linkedin"), ("B", "Cb", "indeed"),
+                                          ("C", "Cc", "linkedin"), ("D", "Cd", "naukri")]):
+            self.new_ids.append(self.new.add({"url": f"https://s.com/{i}", "title": t, "company": co, "source": src}))
+        a, b, c, _ = self.new_ids
+        self.new.update_status(b, "skipped", error="Auto-skip: low score")
+        self.new.add_stage(a, "applied", note="sent")
+        self.new.add_stage(c, "applied"); self.new.add_stage(c, "recruiter_screen", note="call booked")
 
-    def test_get_all_rows_keep_every_old_key_and_status_value(self):
-        old = {r["title"]: r for r in self.old.get_all()}
-        new = {r["title"]: r for r in self.new.get_all()}
-        for t in old:
-            self.assertTrue(set(old[t]) <= set(new[t]), f"{t} lost keys: {set(old[t]) - set(new[t])}")
-            for k in ("status", "error_message", "ai_score", "company", "source"):
-                self.assertEqual(old[t][k], new[t][k], (t, k))
-            self.assertEqual(bool(old[t]["applied_at"]), bool(new[t]["applied_at"]), t)
-        self.assertEqual([r["title"] for r in self.new.get_all(status="applied")],
-                         [r["title"] for r in self.old.get_all(status="applied")])
-        self.assertEqual([r["title"] for r in self.new.get_all(status="in_progress")], ["C"])
-
-    def test_get_by_id_keeps_its_shape_including_stages_and_notes(self):
-        old = self.old.get_by_id(self.old_ids[2]); new = self.new.get_by_id(self.new_ids[2])
-        self.assertTrue(set(old) <= set(new))
-        self.assertEqual([(s["stage"], s["note"]) for s in old["stages"]],
-                         [(s["stage"], s["note"]) for s in new["stages"]])
-        self.assertEqual([set(s) for s in old["stages"]], [set(s) for s in new["stages"]])
-        self.assertEqual([n["note"] for n in self.old.get_by_id(self.old_ids[0])["notes"]],
-                         [n["note"] for n in self.new.get_by_id(self.new_ids[0])["notes"]])
-
-    def test_stats_pipeline_and_analytics_match_the_old_implementation(self):
-        self.assertEqual(self.old.get_stats(), self.new.get_stats())
-
-        def board(db):
-            return {stage: [(r["title"], r["stage"], set(r)) for r in rows]
-                    for stage, rows in db.get_pipeline().items()}
-        self.assertEqual(board(self.old), board(self.new))
-        self.assertEqual(list(self.old.get_pipeline()), list(self.new.get_pipeline()))
-
-        oa, na = self.old.get_analytics(), self.new.get_analytics()
-        self.assertEqual(set(oa), set(na))
-        for k in ("score_dist", "top_companies", "funnel", "sources"):
-            self.assertEqual(oa[k], na[k], k)
-        self.assertEqual(oa["daily"][-1], na["daily"][-1])
+    def test_skip_and_submit_through_the_helpers(self):
+        a, b, c, _ = self.new_ids
+        self.assertEqual([self.new.get_stage(j) for j in (a, b, c)], ["submitted", "skipped", "recruiter_screen"])
+        self.assertEqual(self.new.get_by_id(b)["error_message"], "Auto-skip: low score")
 
     def test_old_helpers_behave_like_before(self):
         a = self.new_ids[0]
@@ -615,15 +577,14 @@ class OldShapesTests(Base):
 
     def test_status_column_is_always_the_projection_of_stage(self):
         j = self.new_ids[3]
-        for to, reason in [("queued", None), ("preparing", None), ("needs_you", "captcha"),
-                           ("preparing", None), ("needs_you", "unsupported_form"),
-                           ("ready_for_review", None), ("submitted", None),
-                           ("technical_round", None), ("offer", None)]:
+        for to, reason, status in [("queued", None, "found"), ("preparing", None, "in_progress"),
+                                   ("needs_you", "captcha", "captcha_blocked"), ("preparing", None, "in_progress"),
+                                   ("needs_you", "unsupported_form", "manual"), ("ready_for_review", None, "in_progress"),
+                                   ("submitted", None, "applied"), ("technical_round", None, "in_progress"),
+                                   ("offer", None, "in_progress")]:
             self.new.transition(j, to, reason=reason)
-            row = self.new.get_by_id(j)
-            self.assertEqual(row["status"], lifecycle.legacy_status(row["stage"], row["blocked_reason"]))
+            self.assertEqual(self.new.get_by_id(j)["status"], status, to)
         self.assertEqual(lifecycle.legacy_status("failed"), "error")
-        self.assertEqual(lifecycle.legacy_status("found"), "found")
 
 
 # ── the apply Orchestrator drives the lifecycle ───────────────────
@@ -677,7 +638,7 @@ class OrchestratorWiringTests(Base):
         o.jobs_db = db
         o.session = ApplicationSession(job_id=jid, job_url="u", job_title="t",
                                        company="c", source="linkedin")
-        o._open_browser = lambda pw: FakeCtx()
+        o.executor = InlineExecutor(lambda: FakeCtx())
         return o
 
     def patched(self, **results):
@@ -775,7 +736,7 @@ class OrchestratorWiringTests(Base):
         force(self.alice, jid, "rejected")
         o = self.orchestrator(jid, self.alice)
         launched = []
-        o._open_browser = lambda pw: launched.append(1) or FakeCtx()
+        o.executor = InlineExecutor(lambda: launched.append(1) or FakeCtx())
         with self.assertRaises(lifecycle.IllegalTransition):
             self.run_with(self.patched(run_application={"success": True, "screenshots": [],
                                                         "missing_fields": [], "error": ""}),

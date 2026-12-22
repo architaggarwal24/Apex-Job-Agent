@@ -114,10 +114,7 @@ def _heuristic_prefilter(job: dict, experience_years: float) -> dict | None:
 def score_job(job: dict, profile: dict) -> dict:
     """Score a single job against the user's profile via LLM."""
     flat    = profile.get("_flat", {})
-    skills  = profile.get("skills", [])
     exp     = flat.get("experience_years", "0")
-    role    = flat.get("current_role", "")
-    summary = flat.get("resume_summary", "")
 
     # Stage 1: heuristic pre-filter
     try:
@@ -133,15 +130,7 @@ def score_job(job: dict, profile: dict) -> dict:
 
     # Stage 2: LLM scoring
     jd_text = _build_jd_text(job)
-    candidate_text = f"""
-Current Role: {role}
-Experience: {exp} years
-Skills: {', '.join(skills[:20]) if skills else 'Not specified'}
-Education: {flat.get('highest_degree','')} in {flat.get('degree_field','')}
-Location: {flat.get('location_city','')}, {flat.get('location_country','India')}
-Willing to relocate: {flat.get('willing_to_relocate','Yes')}
-Summary: {summary[:300] if summary else 'Not provided'}
-""".strip()
+    candidate_text = _candidate_text(profile)
 
     try:
         result = LLM.chat_json(
@@ -161,7 +150,7 @@ Summary: {summary[:300] if summary else 'Not provided'}
 
         logger.info(f"  [Scorer] {job.get('title','?')} @ {job.get('company','?')}: "
                     f"{score}/100 — {reason[:60]}")
-        return {"score": score, "reason": reason, "pros": pros, "cons": cons,
+        return {"score": score, "reason": reason, "pros": _points(pros), "cons": _points(cons),
                 "auto_skip": auto_skip}
 
     except Exception as e:
@@ -170,6 +159,78 @@ Summary: {summary[:300] if summary else 'Not provided'}
         # quality gate ("not scored") and the autonomy rules refuse it until it is scored.
         return {"score": None, "reason": "Scoring failed — kept for manual review",
                 "pros": [], "cons": [], "auto_skip": False, "failed": True}
+
+
+def _candidate_text(profile: dict) -> str:
+    flat    = profile.get("_flat", {})
+    skills  = profile.get("skills", [])
+    summary = flat.get("resume_summary", "")
+    return f"""
+Current Role: {flat.get("current_role", "")}
+Experience: {flat.get("experience_years", "0")} years
+Skills: {', '.join(skills[:20]) if skills else 'Not specified'}
+Education: {flat.get('highest_degree','')} in {flat.get('degree_field','')}
+Location: {flat.get('location_city','')}, {flat.get('location_country','India')}
+Willing to relocate: {flat.get('willing_to_relocate','Yes')}
+Summary: {summary[:300] if summary else 'Not provided'}
+""".strip()
+
+
+def _points(items) -> list[str]:
+    """The model's pros / cons as at most 5 short strings (it sometimes sends one string, or junk)."""
+    if isinstance(items, str):
+        items = [items]
+    if not isinstance(items, list):
+        return []
+    return [str(x).strip()[:200] for x in items if isinstance(x, (str, int, float)) and str(x).strip()][:5]
+
+
+# Bump when the prompt or the candidate text changes in a way that should re-score cached jobs.
+SCORE_VERSION = "1"
+
+
+def cache_key(job: dict, profile: dict) -> str:
+    """The same listing (title, company, description) scored against the same profile
+    gets the same key, whatever URL or source it came from: a re-posted job, or one
+    seen on two boards, is not paid for twice. A profile change makes a new key."""
+    import hashlib
+
+    def norm(s, n=None):
+        s = re.sub(r"\s+", " ", str(s or "").lower()).strip()
+        return s[:n] if n else s
+    model = ""
+    try:
+        info = LLM.provider_info()
+        model = f"{info.get('provider', '')}:{info.get('model', '')}"
+    except Exception:
+        pass
+    raw = "\x1f".join((SCORE_VERSION, model, norm(job.get("title")), norm(job.get("company")),
+                        norm(job.get("description"), 6000), _candidate_text(profile)))
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def _dealbreaker(job: dict, flat: dict, read, jobs_db=None) -> bool:
+    """Skip the job now when it hits one of your dealbreakers (intelligence/dealbreakers.py).
+    No fake AI score is written: the job is simply skipped, with the reason."""
+    if job.get("dealbreaker"):
+        return True
+    from intelligence import dealbreakers
+    try:
+        why = dealbreakers.check(job, flat, read)
+    except Exception:
+        logger.exception("[Scorer] dealbreaker check crashed; keeping the job")
+        return False
+    if not why:
+        return False
+    job["dealbreaker"], job["auto_skip"] = why, True
+    if jobs_db and job.get("job_id"):
+        jobs_db.update_status(job["job_id"], "skipped", error=f"Dealbreaker: {why}")
+    return True
+
+
+def _settings_read():
+    from db.settings_db import SettingsDB
+    return SettingsDB.get().read
 
 
 # ── Batch scoring with concurrency + cancellation ─────────────────────────────
@@ -203,17 +264,21 @@ def _save_quick_fit(job: dict, profile: dict, jobs_db=None) -> None:
         jobs_db.update_fit(job["job_id"], fit["score"], fit["reason"])
 
 
-def prefilter_and_fit(jobs: list[dict], profile: dict, jobs_db=None) -> None:
+def prefilter_and_fit(jobs: list[dict], profile: dict, jobs_db=None, read=None) -> None:
     """The no-LLM part of scoring for jobs just saved (the search saves them as they
-    come): the pre-filter (obvious mismatches get their score and are skipped, as in
-    score_jobs_batch) and, for the rest, the instant quick match. Never calls a model."""
+    come): your dealbreakers (a hit is skipped at once), the pre-filter (obvious
+    mismatches get their score and are skipped, as in score_jobs_batch) and, for the
+    rest, the instant quick match. Never calls a model."""
     flat = profile.get("_flat", {})
+    read = read or _settings_read()
     try:
         exp_f = float(flat.get("experience_years", "0"))
     except (ValueError, TypeError):
         exp_f = 0.0
     for job in jobs:
         if job.get("ai_score") is not None:
+            continue
+        if _dealbreaker(job, flat, read, jobs_db):
             continue
         pre = _heuristic_prefilter(job, exp_f)
         if pre is None:
@@ -273,9 +338,14 @@ def score_jobs_batch(jobs: list[dict], profile: dict,
         exp_f = 0.0
 
     pre_filtered_count = 0
+    read = _settings_read()
     for job in jobs:
         if job.get("ai_score") is not None:
             results.append(job)
+            continue
+        if _dealbreaker(job, flat, read, jobs_db):
+            results.append(job)
+            pre_filtered_count += 1
             continue
 
         pre = _heuristic_prefilter(job, exp_f)
@@ -319,10 +389,26 @@ def score_jobs_batch(jobs: list[dict], profile: dict,
     def _score_one(job):
         if cancel_event and cancel_event.is_set():
             return job, None
+        key = cache_key(job, profile) if jobs_db is not None else ""
+        if key:
+            try:
+                hit = jobs_db.cached_score(key)
+            except Exception:
+                hit = None
+            if isinstance(hit, dict) and isinstance(hit.get("score"), int):
+                hit["auto_skip"] = hit["score"] < _auto_skip_threshold()
+                hit["cached"] = True
+                return job, hit
         scored = score_job(job, profile)
+        if key and scored and scored.get("score") is not None and not scored.get("failed"):
+            try:
+                jobs_db.save_cached_score(key, scored)
+            except Exception:
+                logger.exception("[Scorer] could not save the score to the cache")
         return job, scored
 
     completed = 0
+    cached_hits = 0
     # NOTE: deliberately NOT using `with ThreadPoolExecutor(...)` here.
     # The context manager's __exit__ calls shutdown(wait=True), which
     # blocks until every in-flight task finishes — on slow providers
@@ -359,8 +445,12 @@ def score_jobs_batch(jobs: list[dict], profile: dict,
             job["ai_score_reason"] = scored["reason"]
             job["auto_skip"]       = scored["auto_skip"]
 
+            job["score_detail"] = {"pros": scored.get("pros", []), "cons": scored.get("cons", [])}
+            if scored.get("cached"):
+                cached_hits += 1
             if jobs_db:
-                jobs_db.update_score(job["job_id"], scored["score"], scored["reason"])
+                jobs_db.update_score(job["job_id"], scored["score"], scored["reason"],
+                                     detail=job["score_detail"])
                 if scored["auto_skip"]:
                     jobs_db.update_status(job["job_id"], "skipped",
                                           error=f"Auto-skip: score {scored['score']}/100")
@@ -378,6 +468,8 @@ def score_jobs_batch(jobs: list[dict], profile: dict,
             executor.shutdown(wait=True)
 
 
+    if cached_hits and emit:
+        emit("log", f"{cached_hits} job(s) were scored before (a re-post or a second source): reused, no AI call")
     skipped = sum(1 for j in results if j.get("auto_skip"))
     logger.info(f"[Scorer] Done. {len(results)-skipped} to apply, {skipped} auto-skipped.")
     return results

@@ -5,7 +5,7 @@
 // settings themselves once opened. Opening one writes &open=<id> to the URL.
 'use client'
 import { AnimatePresence, motion } from 'motion/react'
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown } from '@/components/icons'
 
 export default function Fold({ id, title, summary, recommended, open, onToggle, children }) {
   return (
@@ -13,7 +13,7 @@ export default function Fold({ id, title, summary, recommended, open, onToggle, 
       <button className="fold-head" onClick={() => onToggle(open ? '' : id)} aria-expanded={open} aria-controls={`fold-${id}`}>
         <span className="fold-t"><b>{title}</b>{summary && <span className="fold-s">{summary}</span>}</span>
         {recommended && <span className="fold-rec">{recommended}</span>}
-        <ChevronDown className="lucide fold-ch" aria-hidden="true" />
+        <ChevronDown className="ic fold-ch" aria-hidden="true" />
       </button>
       <AnimatePresence initial={false}>
         {open && (

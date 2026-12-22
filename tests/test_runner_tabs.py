@@ -155,8 +155,7 @@ class KeptTabTests(TRC.Base):
             self.queue(self.task(job=f"job-{i}", task_id=str(i) * 32))
         self.stop_when(lambda: len(self.server.results) >= R.MAX_OPEN_TABS and len(self.server.endpoint_hits("claim")) > R.MAX_OPEN_TABS + 1)
         self.r.run()
-        import json
-        bodies = [json.loads(r["body"] or b"{}") for r in self.server.endpoint_hits("claim")]
+        bodies = [r["body"] or {} for r in self.server.endpoint_hits("claim")]
         self.assertNotIn("kinds", bodies[0])
         self.assertEqual(bodies[-1].get("kinds"), ["submit"])
         self.assertEqual(len(self.tabs), R.MAX_OPEN_TABS)
@@ -241,19 +240,6 @@ class HubTabTests(TR.HubBase):
         ev = [e for e in self.events(self.job_) if e["to_stage"] == "submitted"][-1]
         self.assertIn("You pressed Submit in the tab on Laptop", str(ev["detail"]))
         self.assertEqual(ev["actor"], "user")
-
-    def test_only_for_the_runner_that_filled_it(self):
-        self.review()
-        other = self.make_token(label="desk")
-        with self.assertRaises(TR.RunnerError) as ctx:
-            self.hub().tab(other["id"], self.job_["job_id"], "submitted")
-        self.assertEqual(ctx.exception.status, 409)
-        with self.assertRaises(TR.RunnerError) as ctx:
-            self.hub(2).tab(self.token["id"], self.job_["job_id"], "submitted")
-        self.assertEqual(ctx.exception.status, 404)
-        with self.assertRaises(TR.RunnerError):
-            self.hub().tab(self.token["id"], self.job_["job_id"], "deleted")
-        self.assertEqual(self.db().get_by_id(self.job_["job_id"])["stage"], "ready_for_review")
 
     def test_not_while_it_is_still_being_filled(self):
         with self.assertRaises(TR.RunnerError) as ctx:

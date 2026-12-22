@@ -17,11 +17,12 @@ export const stageLabel = k => (STAGES.find(([s]) => s === k) || [k, k])[1]
 export const POST_SUBMISSION = ['submitted', 'recruiter_screen', 'technical_round', 'hiring_manager', 'offer', 'rejected', 'withdrawn']
 export const PRE_SUBMISSION = ['found', 'queued', 'preparing', 'needs_you', 'ready_for_review']
 
+// Colour means stage (DESIGN.md): amber yours, blue the agent's, teal in talks, green sent.
 export const STAGE_COLOR = {
-  found: 'var(--mut)', queued: 'var(--mut)', preparing: 'var(--acc2)', needs_you: 'var(--ylw)',
-  ready_for_review: 'var(--acc2)', submitted: '#6366f1', recruiter_screen: '#0ea5e9', technical_round: '#8b5cf6',
-  hiring_manager: '#f59e0b', offer: 'var(--grn)', rejected: 'var(--red)', withdrawn: 'var(--mut)',
-  skipped: 'var(--mut)', failed: 'var(--red)',
+  found: 'var(--faint)', queued: 'var(--acc)', preparing: 'var(--acc)', needs_you: 'var(--call)',
+  ready_for_review: 'var(--call)', submitted: 'var(--grn)', recruiter_screen: 'var(--talk)', technical_round: 'var(--talk)',
+  hiring_manager: 'var(--talk)', offer: 'var(--grn)', rejected: 'var(--faint)', withdrawn: 'var(--faint)',
+  skipped: 'var(--faint)', failed: 'var(--red)',
 }
 
 export const REASONS = {
@@ -32,6 +33,11 @@ export const REASONS = {
 export const reasonLabel = r => REASONS[r] || (r ? String(r).replace(/_/g, ' ') : '')
 
 export const scoreClass = s => s == null ? '' : s >= 70 ? 'hi' : s >= 40 ? 'mid' : 'lo'
+
+const SOURCE_NAMES = { linkedin: 'LinkedIn', indeed: 'Indeed', naukri: 'Naukri', greenhouse: 'Greenhouse', lever: 'Lever',
+  ashby: 'Ashby', smartrecruiters: 'SmartRecruiters', workable: 'Workable', hn_hiring: 'HN Who is hiring', wwr: 'We Work Remotely',
+  remoteok: 'Remote OK', jsearch: 'Google Jobs' }
+export const sourceName = s => SOURCE_NAMES[s] || (s ? s[0].toUpperCase() + s.slice(1) : 'the job board')
 
 // Where an application is made when the job links out to a company form: the
 // ATS's name for a known host ("greenhouse"), else the bare host.

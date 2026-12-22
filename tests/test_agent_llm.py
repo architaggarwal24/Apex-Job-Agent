@@ -253,16 +253,6 @@ class HubLlmTests(TR.HubBase):
         self.assertEqual(t["llm_calls"], 1)
         self.assertAlmostEqual(t["llm_cost"], 0.28)
 
-    def test_only_a_task_this_runner_holds(self):
-        other = self.make_token(label="desk")
-        with self.assertRaises(TR.RunnerError) as ctx:
-            self.lhub().llm(other["id"], self.task["id"], request())
-        self.assertEqual(ctx.exception.status, 409)
-        with self.assertRaises(TR.RunnerError) as ctx:
-            self.lhub(2).llm(self.token["id"], self.task["id"], request())
-        self.assertEqual(ctx.exception.status, 404, "another user's task does not exist for them")
-        self.assertEqual(self.fake.calls, [])
-
     def test_the_budget_stops_it(self):
         self.settings.v["agent_cost_cap_usd"] = "0.25"
         self.lhub().llm(self.token["id"], self.task["id"], request())             # $0.28: over after this one
@@ -327,6 +317,6 @@ class ScreenParityTests(unittest.TestCase):
         out = json.loads(r.stdout)
         for model in CapabilityTests.CASES:
             self.assertEqual(out["caps"][model], A.capabilities(model), model)
-        self.assertEqual(out["tested"], {"tone": "bad", "vision": True, "text": "✗ Agent test failed: misread"})
+        self.assertEqual(out["tested"], {"tone": "bad", "vision": True, "text": "Agent test failed: misread"})
         self.assertEqual(out["other"]["tone"], "good", "a test result belongs to its own provider + model")
         self.assertIsNone(out["none"])

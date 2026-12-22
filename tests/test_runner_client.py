@@ -1,46 +1,35 @@
 # tests/test_runner_client.py
 """
-tests/test_runner_client.py — the RUNNER (runner/runner.py): the program on your own
-computer that claims tasks from the server and does their browser work.
+tests/test_runner_client.py — the RUNNER (runner/runner.py): the app's browser worker,
+which claims application tasks and does their browser work.
 
-  * claim -> run -> result: a task is claimed, its resume downloaded (checksum checked)
-    and handed to the pass as a file, step events streamed, screenshots uploaded BEFORE
-    the result, the result posted; the browser window and the resume file are gone after;
-  * the passes: the right form code per task kind, the site adapter chosen as the
-    Orchestrator chooses it, a Naukri task never clicks Apply on the first pass;
+  * claim -> run -> result: a task is claimed, its resume read (checksum checked) and
+    handed to the pass as a file, step events reported, screenshots handed over BEFORE
+    the result, the result reported; the browser window and the resume file are gone after;
+  * the passes: the right form code per task kind, the site adapter chosen by site type,
+    a Naukri task never clicks Apply on the first pass;
   * pause-for-human: a CAPTCHA / login wall parks the task visibly, keeps its lease
     alive, and the pass runs again once the page is clear - never when nothing is
     showing (no second Submit), at most three times, and not forever;
-  * reconnect: server errors and dropped connections are waited out with a growing
-    delay, progress and results are kept and re-sent, a revoked token stops the runner,
-    a task the server took back is dropped;
-  * Ctrl+C: idle, mid-pass, while waiting for you, and a real SIGINT - clean exit, the
-    window closed, the resume file deleted, and NO result posted;
-  * nothing secret leaves: no cookie or password, the token only in Authorization, never
-    in a log, no redirects followed;
-  * the Backend seam: HttpBackend against a fake server, LocalBackend against the real
-    RunnerHub and Orchestrator.finish_pass;
+  * when the hub can't take a call: waited out with a growing delay, progress and
+    results kept and re-sent, a task the hub took back is dropped;
+  * stopping (the app closing, Ctrl+C): idle, mid-pass, while waiting for you, and a real
+    SIGINT - clean exit, the window closed, the resume file deleted, and NO result;
+  * LocalBackend against the real RunnerHub and Orchestrator.finish_pass;
   * the real thing: real Chromium (headless here), the real Greenhouse adapter on the saved
-    fixture, driven through the real HTTP client.
+    fixture.
 
-The fake server checks everything it is sent with the SAME functions the real server
-uses (clean_event, clean_result, validate_png), so a body the runner builds that the
-real server would refuse fails here. The FastAPI routes themselves are in
-tests/test_runner.py (RunnerHttpTests); live job sites were NOT tested.
-
-Run from the project root:   python3 -m unittest discover -s tests -v
-Real localhost sockets and throwaway SQLite files; Chromium only for BrowserTests (it
-skips without one); no outside network.
+The in-memory hub (FakeServer) checks everything it is given with the SAME functions the
+real hub uses (clean_event, clean_result, validate_png). Live job sites were NOT tested.
+Chromium only for BrowserTests (it skips without one); no outside network.
 """
 
 import contextlib
 import hashlib
-import io
 import json
 import logging
 import os
 import signal
-import socket
 import struct
 import sys
 import tempfile
@@ -48,9 +37,6 @@ import threading
 import time
 import unittest
 import zlib
-from email import policy
-from email.parser import BytesParser
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
@@ -99,109 +85,54 @@ def wait_for(condition, timeout: float = 5.0) -> bool:
     return bool(condition())
 
 
-# ── a fake server: the runner endpoints over real HTTP ────────────
+# ── a fake hub: the runner's Backend, in memory ──────────────────
 
-class _QuietServer(ThreadingHTTPServer):
-    daemon_threads = True
-
-    def handle_error(self, request, client_address):        # a connection we dropped on purpose is not news
-        pass
-
-
-class FakeServer:
-    """The five runner endpoints. Everything it accepts has passed the real server's own
-    validators. `script[endpoint]` is a list consumed one request at a time: None = answer
-    normally, an int = answer with that status, "drop" = hang up without answering."""
-    TOKEN = "apxr_" + "T" * 43
+class FakeServer(R.Backend):
+    """The hub's side of the runner, in memory: a Backend the loop talks to directly.
+    Everything it accepts has passed the hub's own validators (clean_event, clean_result,
+    validate_png). `script[call]` is a list consumed one call at a time: None = answer
+    normally, an int = fail as the hub's status for that would (R.error_for), "drop" = the
+    call did not get through (Unavailable)."""
 
     def __init__(self):
         self.tasks, self.claimed, self.gone = [], {}, set()
-        self.requests, self.log = [], []               # every request; the endpoints hit, in order
-        self.events, self.shots, self.results = [], [], []
+        self.requests, self.log = [], []               # every call; the calls made, in order
+        self.sent_events, self.shots, self.results = [], [], []
         self.beats = 0                                  # empty event batches: the heartbeat
         self.script = {}
         self.resume_bytes = {}
         self.claim_wait = 0.05
-        self.hold_claims = False                        # block a claim (for the SIGINT test)
+        self.hold_claims = False                        # block a claim (for the Ctrl+C test)
         self.claim_started = threading.Event()
         self.on_result = None
-        self.set_cookie_on_claim = False
-        self.redirect_claims_to = None
         self.lock = threading.Lock()
-        server = self
-        class Handler(BaseHTTPRequestHandler):
-            def do_POST(self): server._serve(self, "POST")
-            def do_GET(self): server._serve(self, "GET")
-            def log_message(self, *a): pass
-        self.httpd = _QuietServer(("127.0.0.1", 0), Handler)
-        self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}"
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
 
     def close(self):
-        self.httpd.shutdown()
-        self.httpd.server_close()
+        pass
 
     # what the tests read
     def endpoint_hits(self, name):
         return [r for r in self.requests if r["endpoint"] == name]
 
     def step_codes(self):
-        return [e["data"]["step"] for e in self.events if e["event"] == "step"]
+        return [e["data"]["step"] for e in self.sent_events if e["event"] == "step"]
 
-    # ── serving ───────────────────────────────────────────────
+    # ── the calls ─────────────────────────────────────────────
 
-    def _reply(self, h, status, body=None, headers=None, raw=None):
-        payload = raw if raw is not None else json.dumps(body if body is not None else {}).encode()
-        h.send_response(status)
-        h.send_header("Content-Type", "application/octet-stream" if raw is not None else "application/json")
-        h.send_header("Content-Length", str(len(payload)))
-        for k, v in (headers or {}).items():
-            h.send_header(k, v)
-        h.end_headers()
-        h.wfile.write(payload)
-
-    def _serve(self, h, method):
-        length = int(h.headers.get("Content-Length") or 0)
-        body = h.rfile.read(length) if length else b""
-        path = h.path
-        endpoint = "claim" if path.endswith("/claim") else path.rsplit("/", 1)[-1]
-        task_id = "" if endpoint == "claim" else path.split("/")[3]
+    def _enter(self, endpoint, task_id="", body=None):
         with self.lock:
-            self.requests.append({"method": method, "path": path, "endpoint": endpoint, "headers": dict(h.headers),
-                                  "body": body, "task": task_id})
+            self.requests.append({"endpoint": endpoint, "task": task_id, "body": body})
             action = (self.script.get(endpoint) or [None]).pop(0) if self.script.get(endpoint) else None
-        if h.headers.get("Authorization") != f"Bearer {self.TOKEN}":
-            return self._reply(h, 401, {"detail": "Invalid or revoked runner token"})
         if action == "drop":
-            h.close_connection = True
-            h.connection.shutdown(socket.SHUT_RDWR)
-            return
+            raise R.Unavailable("the call did not get through")
         if isinstance(action, int):
-            return self._reply(h, action, {"detail": f"scripted {action}"})
-        if endpoint == "claim":
-            return self._claim(h, body)
-        if task_id not in self.claimed or task_id in self.gone:
-            return self._reply(h, 409, {"detail": "this task is not claimed by you"})
-        try:
-            if endpoint == "events":
-                return self._events(h, task_id, body)
-            if endpoint == "screenshot":
-                return self._screenshot(h, task_id, body)
-            if endpoint == "result":
-                return self._result(h, task_id, body)
-            if endpoint == "resume":
-                data = self.resume_bytes.get(task_id)
-                self.log.append("resume")
-                return self._reply(h, 404, {"detail": "no resume"}) if data is None else self._reply(h, 200, raw=data)
-        except RunnerError as e:
-            return self._reply(h, e.status, {"detail": str(e)})
-        self._reply(h, 404, {"detail": "no such endpoint"})
+            raise R.error_for(action, f"scripted {action}", throttled_is_transient=endpoint == "claim")
+        if endpoint != "claim" and (task_id not in self.claimed or task_id in self.gone):
+            raise R.error_for(409, "this task is not claimed by you")
 
-    def _claim(self, h, body):
+    def claim(self, wait, kinds=None):
+        self._enter("claim", body={"wait": wait, **({"kinds": kinds} if kinds else {})})
         self.log.append("claim")
-        if self.redirect_claims_to:
-            return self._reply(h, 302, {}, headers={"Location": self.redirect_claims_to})
-        headers = {"Set-Cookie": "sid=SERVER-COOKIE; Path=/"} if self.set_cookie_on_claim else {}
         if self.hold_claims:
             self.claim_started.set()
             time.sleep(10)
@@ -211,44 +142,56 @@ class FakeServer:
                 if self.tasks:
                     task = self.tasks.pop(0)
                     self.claimed[task["task_id"]] = task
-                    return self._reply(h, 200, {"task": task}, headers=headers)
+                    return task
             time.sleep(0.01)
-        self._reply(h, 200, {"task": None}, headers=headers)
+        return None
 
-    def _events(self, h, task_id, body):
-        events = json.loads(body).get("events")
-        if not isinstance(events, list) or len(events) > 50:
-            raise RunnerError("events must be a list of at most 50")
-        clean = [clean_event(e) for e in events]
+    def events(self, task_id, events):
+        self._enter("events", task_id, {"events": events})
+        try:
+            if not isinstance(events, list) or len(events) > 50:
+                raise RunnerError("events must be a list of at most 50")
+            clean = [clean_event(e) for e in events]
+        except RunnerError as e:
+            raise R.error_for(e.status, str(e)) from None
         with self.lock:
-            self.events.extend(clean)
+            self.sent_events.extend(clean)
             if not events:
                 self.beats += 1
         self.log.append("events")
-        self._reply(h, 200, {"accepted": len(clean), "lease_seconds": 120})
 
-    def _screenshot(self, h, task_id, body):
-        ctype = h.headers["Content-Type"].encode()
-        msg = BytesParser(policy=policy.default).parsebytes(b"Content-Type: " + ctype + b"\r\nMIME-Version: 1.0\r\n\r\n" + body)
-        parts = {p.get_param("name", header="content-disposition"): p for p in msg.iter_parts()}
-        png = parts["file"].get_payload(decode=True)
-        label = parts["label"].get_content() if "label" in parts else ""
-        width, height = validate_png(png)
+    def screenshot(self, task_id, png, label):
+        self._enter("screenshot", task_id, {"label": label})
+        try:
+            width, height = validate_png(png)
+        except RunnerError as e:
+            raise R.error_for(e.status, str(e)) from None
         with self.lock:
             self.shots.append({"label": label, "png": png, "size": (width, height), "task": task_id})
         self.log.append("screenshot")
-        self._reply(h, 200, {"screenshot": f"shot{len(self.shots)}.png", "width": width, "height": height, "count": len(self.shots)})
 
-    def _result(self, h, task_id, body):
-        data = json.loads(body)
+    def result(self, task_id, body):
+        self._enter("result", task_id, body)
         task = self.claimed[task_id]
-        clean_result(data, {"params": task["application"]["params"]}, [f"shot{i}.png" for i, s in enumerate(self.shots)])
+        try:
+            clean_result(json.loads(json.dumps(body)), {"params": task["application"]["params"]},
+                         [f"shot{i}.png" for i, s in enumerate(self.shots)])
+        except RunnerError as e:
+            raise R.error_for(e.status, str(e)) from None
         with self.lock:
-            self.results.append({"task": task_id, "body": data, "shots_before": len(self.shots)})
+            self.results.append({"task": task_id, "body": body, "shots_before": len(self.shots)})
         self.log.append("result")
         if self.on_result:                      # BEFORE the answer: once the runner has it, it may loop straight back to claim
-            self.on_result(task_id, data)
-        self._reply(h, 200, {"status": "accepted", "application": "ready_for_review"})
+            self.on_result(task_id, body)
+        return {"status": "accepted", "application": "ready_for_review"}
+
+    def resume(self, task_id):
+        self._enter("resume", task_id)
+        self.log.append("resume")
+        data = self.resume_bytes.get(task_id)
+        if data is None:
+            raise R.error_for(404, "no resume")
+        return data
 
 
 def make_task(kind="apply", *, task_id="a" * 32, site_type="greenhouse", url=GH_URL, params=None, resume=None,
@@ -367,7 +310,7 @@ class Base(unittest.TestCase):
         logging.getLogger("runner").propagate = True
 
     def backend(self):
-        return R.HttpBackend(self.server.url, FakeServer.TOKEN)
+        return self.server
 
     def runner(self, backend=None, **kw):
         kw.setdefault("sleep", self.sleeps.append)
@@ -423,8 +366,6 @@ class Base(unittest.TestCase):
         self.server.tasks.append(task)
         return task
 
-    def token_in_logs(self):
-        return [m for m in self.logs if FakeServer.TOKEN in m]
 
 
 # ── claim -> run -> result ────────────────────────────────────────
@@ -457,9 +398,9 @@ class ClaimRunResultTests(Base):
         self.assertLess(max(i for i, x in enumerate(self.server.log) if x == "screenshot"), self.server.log.index("result"))
         codes = self.server.step_codes()
         self.assertEqual(codes[:2], ["runner_started", "opened_page"])
-        self.assertIn(("site_type", "greenhouse"), [(e["event"], e["data"]) for e in self.server.events])
-        self.assertEqual(sum(1 for e in self.server.events if e["event"] not in ("step", "site_type")), 0)
-        self.assertNotIn("a log line", json.dumps(self.server.events), "log lines stay on this computer")
+        self.assertIn(("site_type", "greenhouse"), [(e["event"], e["data"]) for e in self.server.sent_events])
+        self.assertEqual(sum(1 for e in self.server.sent_events if e["event"] not in ("step", "site_type")), 0)
+        self.assertNotIn("a log line", json.dumps(self.server.sent_events), "log lines stay on this computer")
 
         # what the pass was given
         call = self.fake_pass.calls[0]
@@ -474,19 +415,11 @@ class ClaimRunResultTests(Base):
         self.assertFalse(Path(call["resume_path"]).parent.exists())
         self.assertEqual(len(self.browser.contexts), 1)
         self.assertTrue(self.browser.contexts[0].closed, "the browser window is closed after the pass")
-        self.assertEqual(self.token_in_logs(), [])
-
-    def test_the_bearer_token_is_on_every_request(self):
-        self.queue(make_task())
-        self.run_until_result(self.runner())
-        self.assertGreaterEqual(len(self.server.requests), 4)
-        for req in self.server.requests:
-            self.assertEqual(req["headers"].get("Authorization"), f"Bearer {FakeServer.TOKEN}", req["path"])
 
     def test_the_claim_is_a_long_poll_for_the_longest_the_server_allows(self):
         self.queue(make_task())
         self.run_until_result(self.runner())
-        self.assertEqual(json.loads(self.server.endpoint_hits("claim")[0]["body"]), {"wait": R.CLAIM_WAIT})
+        self.assertEqual(self.server.endpoint_hits("claim")[0]["body"], {"wait": R.CLAIM_WAIT})
 
     def test_tasks_run_one_after_another(self):
         self.queue(make_task(task_id="1" * 32, job_id="j1"))
@@ -792,14 +725,16 @@ class PayloadBankTests(Base):
         self.assertTrue(bank.delete(4))
         self.assertIsNone(bank.resolve("Years of experience with Python", "Acme"))
         self.assertFalse(bank.delete(4))
-        self.assertIsNone(bank.touch(1))
-        self.assertEqual(len(R.PayloadBank(self.ENTRIES)._entries), 5, "a new task starts from what the server sent")
+        self.assertIsNotNone(R.PayloadBank(self.ENTRIES).resolve("Years of experience with Python", "Acme"),
+                             "a new task starts from what it carried")
 
     def test_junk_entries_are_skipped_not_fatal(self):
         bank = R.PayloadBank([None, "x", {}, {"question": "", "answer": "a"}, {"question": "Q", "answer": 5},
                               {"question": "Notice period", "answer": "  "}, {"id": 9, "question": "Gender", "answer": "n/a"}])
-        self.assertEqual([e["id"] for e in bank._entries], [9])
-        self.assertEqual(bank._entries[0]["policy"], "always")
+        hit = bank.resolve("Gender")
+        self.assertEqual((hit["entry_id"], hit["answer"], hit["policy"]), (9, "n/a", "always"))
+        self.assertIsNone(bank.resolve("Notice period"), "a blank answer is not an answer")
+        self.assertIsNone(bank.resolve("Q"), "a non-text answer is not an answer")
 
 
 # ── waiting for you: CAPTCHA and login ────────────────────────────
@@ -835,7 +770,7 @@ class PauseForHumanTests(Base):
         self.assertEqual(len(self.browser.contexts), 1, "in the same window")
         codes = self.server.step_codes()
         self.assertLess(codes.index("runner_waiting_for_you"), codes.index("runner_resumed"))
-        waiting = next(e["data"] for e in self.server.events if e["event"] == "step" and e["data"]["step"] == "runner_waiting_for_you")
+        waiting = next(e["data"] for e in self.server.sent_events if e["event"] == "step" and e["data"]["step"] == "runner_waiting_for_you")
         self.assertIn("CAPTCHA", waiting["message"])
         self.assertEqual(waiting["reason"], "captcha")
         self.assertEqual([r["body"]["success"] for r in self.server.results], [True], "only the final outcome is reported")
@@ -854,7 +789,6 @@ class PauseForHumanTests(Base):
         self.run_until_result(self.runner(sleep=slow_human, heartbeat=0.02))
         self.assertGreaterEqual(self.server.beats, 3)
         self.assertEqual(len(self.server.results), 1)
-        self.assertEqual(self.token_in_logs(), [])
 
     def test_a_login_wall_is_waited_for_the_same_way(self):
         def wall(count, page):
@@ -867,7 +801,7 @@ class PauseForHumanTests(Base):
             self.browser.contexts[0].pages[0].url = "https://careers.example.com/job/1"
         self.run_until_result(self.runner(sleep=you_log_in))
         self.assertEqual(len(self.fake_pass.calls), 2)
-        waiting = next(e["data"] for e in self.server.events if e["event"] == "step" and e["data"]["step"] == "runner_waiting_for_you")
+        waiting = next(e["data"] for e in self.server.sent_events if e["event"] == "step" and e["data"]["step"] == "runner_waiting_for_you")
         self.assertIn("log in", waiting["message"])
 
     def test_it_gives_up_when_you_do_not_come_back_and_reports_the_original_failure(self):
@@ -948,35 +882,6 @@ class ReconnectTests(Base):
         delays = [d for d in self.sleeps if d != R.MIN_POLL_SECONDS]
         self.assertEqual(delays[:7], [2, 5, 10, 30, 60, 60, 60])
         self.assertEqual(delays[7], 2, "after one good answer the wait starts again from the shortest")
-
-    def test_nothing_is_reachable_at_all(self):
-        s = socket.socket()
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-        s.close()                                              # nobody is listening there
-        backend = R.HttpBackend(f"http://127.0.0.1:{port}", FakeServer.TOKEN)
-        with self.assertRaises(R.Unavailable):
-            backend.claim(0)
-        with self.assertRaises(R.Unavailable):
-            backend.events("t", [])
-        stops = []
-        def sleep(seconds):
-            stops.append(seconds)
-            if len(stops) == 3:
-                runner.stop()
-        runner = R.Runner(backend, self.browser, sleep=sleep)
-        self.assertEqual(runner.run(), R.EXIT_OK)
-        self.assertEqual(stops, [2, 5, 10])
-
-    def test_a_revoked_token_stops_the_runner_and_never_logs_it(self):
-        self.server.script["claim"] = []
-        bad = R.HttpBackend(self.server.url, "apxr_" + "X" * 43)
-        runner = self.runner(bad)
-        self.assertEqual(runner.run(), R.EXIT_AUTH)
-        self.assertEqual(len(self.server.endpoint_hits("claim")), 1, "it did not keep knocking")
-        self.assertEqual(self.sleeps, [])
-        self.assertTrue(any("token" in m and "revoked" in m for m in self.logs))
-        self.assertEqual([m for m in self.logs if "X" * 20 in m], [])
 
     def test_a_token_revoked_in_the_middle_of_a_task_stops_the_runner_too(self):
         self.queue(make_task())
@@ -1067,7 +972,7 @@ class ReconnectTests(Base):
         runner.run()
         self.assertEqual(len(self.server.endpoint_hits("result")), 1)
         self.assertEqual(self.sleeps.count(2), 0)
-        self.assertTrue(any("refused the result" in m for m in self.logs))
+        self.assertTrue(any("was refused" in m for m in self.logs))
 
     def test_a_screenshot_the_server_would_refuse_is_skipped_with_a_note_not_sent(self):
         bad = self.dir / "bad.png"
@@ -1125,38 +1030,6 @@ class CtrlCTests(Base):
     def interrupt_pass(self, count, page):
         raise KeyboardInterrupt
 
-    def test_ctrl_c_is_noticed_within_a_fraction_of_a_second_even_while_a_read_blocks(self):
-        """On Windows a blocking socket read ignores Ctrl+C until it returns. The claim is waited for
-        in short slices, so a Ctrl+C (simulated the same way on every platform) acts at once."""
-        if threading.current_thread() is not threading.main_thread():
-            self.skipTest("the interrupt is delivered to the main thread")
-        import _thread
-        release = threading.Event()
-        self.addCleanup(release.set)
-
-        class Blocked:
-            auth = None
-            cookies = type("C", (), {"set_policy": lambda self, p: None})()
-
-            def request(self, *a, **k):
-                release.wait(10)
-                raise RuntimeError("never answered")
-        backend = R.HttpBackend(self.server.url, FakeServer.TOKEN, session=Blocked())
-        self.after(0.3, _thread.interrupt_main)
-        self.after(5.0, release.set)                       # only so a broken wait ends the test instead of hanging it
-        started = time.time()
-        with self.assertRaises(KeyboardInterrupt):
-            backend.claim(25)
-        self.assertLess(time.time() - started, 2.0, "it waited for the read instead of for Ctrl+C")
-
-    def test_a_claim_hands_back_what_the_helper_thread_got_and_what_it_raised(self):
-        self.server.tasks.append(make_task())
-        self.assertEqual(self.backend().claim(1)["kind"], "apply")
-        self.server.script["claim"] = [503]
-        with self.assertRaises(R.Unavailable):
-            self.backend().claim(1)
-        self.assertEqual([t.name for t in threading.enumerate() if t.name == "runner-claim"], [])
-
     def test_ctrl_c_in_the_middle_of_a_pass_cleans_up_and_posts_no_result(self):
         self.queue(make_task(resume=resume_info("a" * 32)))
         self.server.resume_bytes["a" * 32] = PDF
@@ -1198,177 +1071,6 @@ class CtrlCTests(Base):
         started = time.time()
         self.assertEqual(runner.run(), R.EXIT_OK)
         self.assertLess(time.time() - started, 5, "it did not wait for the 10 s poll to end")
-
-    @unittest.skipIf(sys.platform == "win32", "os.kill(SIGINT) kills a Windows process outright instead of raising KeyboardInterrupt")
-    def test_the_command_line_exits_zero_on_ctrl_c(self):
-        self.queue(make_task())
-        self.server.on_result = lambda task_id, data: os.kill(os.getpid(), signal.SIGINT)
-        with mock.patch.object(R, "launch", lambda profile, *a, **k: self.browser()), \
-                mock.patch.object(R, "run_pass", self.fake_pass), \
-                mock.patch.object(R.threading.Timer, "start", lambda self_: None):
-            code = R.main(["--server", self.server.url, "--token", FakeServer.TOKEN, "--profile-dir", str(self.dir / "p")])
-        self.assertEqual(code, 0)
-        self.assertEqual(len(self.server.results), 1)
-
-
-# ── nothing secret leaves ─────────────────────────────────────────
-
-class SecretsTests(Base):
-    def test_no_cookie_no_password_and_the_token_only_in_the_authorization_header(self):
-        self.queue(make_task(resume=resume_info("a" * 32)))
-        self.server.resume_bytes["a" * 32] = PDF
-        self.server.set_cookie_on_claim = True
-        self.fake_pass.results = [{"success": True, "screenshots": [self.png()], "missing_fields": []}]
-        self.run_until_result(self.runner())      # FakeContext raises if the runner touches cookies / storage state
-        self.assertGreaterEqual(len(self.server.requests), 5)
-        for req in self.server.requests:
-            self.assertNotIn("cookie", {k.lower() for k in req["headers"]}, f"{req['path']} carried a cookie")
-            self.assertNotIn(FakeServer.TOKEN.encode(), req["body"], "the token is not in a body")
-            self.assertNotIn(FakeServer.TOKEN, req["path"], "nor in a URL")
-            self.assertNotIn(b"hunter2", req["body"], "nor a password from the page")
-            self.assertNotIn(b"SERVER-COOKIE", req["body"])
-        for line in self.logs:
-            self.assertNotIn(FakeServer.TOKEN, line)
-            self.assertNotIn("hunter2", line)
-
-    def test_the_token_is_never_logged_not_even_when_everything_fails(self):
-        self.server.script["claim"] = [500, "drop", 429, 404, 400]
-        self.queue(make_task())
-        runner = self.runner()
-        n = []
-        def sleep(seconds):
-            n.append(seconds)
-            if len(n) >= 4:
-                runner.stop()
-        runner.sleep = sleep
-        runner.run()
-        self.assertGreaterEqual(len(self.logs), 3)
-        self.assertEqual(self.token_in_logs(), [])
-
-    def test_the_token_is_not_shown_when_the_backend_is_printed(self):
-        backend = self.backend()
-        self.assertNotIn(FakeServer.TOKEN, repr(backend._session.auth))
-        self.assertNotIn(FakeServer.TOKEN, repr(vars(backend).get("_session").auth))
-
-    def test_a_redirect_is_not_followed_so_the_token_cannot_be_handed_to_another_host(self):
-        other = FakeServer()
-        self.addCleanup(other.close)
-        self.server.redirect_claims_to = other.url + "/api/runner/claim"
-        with self.assertRaises(R.Rejected):
-            self.backend().claim(0)
-        self.assertEqual(other.requests, [], "nothing was sent to the host it pointed at")
-
-    def test_cookies_the_server_sets_are_not_kept_or_sent_back(self):
-        self.server.set_cookie_on_claim = True
-        self.server.claimed["t" * 32] = {}
-        backend = self.backend()
-        backend.claim(0)
-        backend.claim(0)
-        backend.events("t" * 32, [])
-        self.assertFalse(any("cookie" in {k.lower() for k in r["headers"]} for r in self.server.requests))
-
-    def test_a_netrc_entry_cannot_replace_the_token(self):
-        netrc = self.dir / "netrc"
-        netrc.write_text("machine 127.0.0.1 login someone password SECRET-NETRC\n")
-        netrc.chmod(0o600)
-        with mock.patch.dict(os.environ, {"NETRC": str(netrc), "HOME": str(self.dir)}):
-            self.backend().claim(0)
-        self.assertEqual(self.server.requests[0]["headers"]["Authorization"], f"Bearer {FakeServer.TOKEN}")
-
-
-# ── the backends ──────────────────────────────────────────────────
-
-class HttpBackendTests(Base):
-    def test_each_status_means_what_the_loop_needs_it_to_mean(self):
-        cases = {401: R.Unauthorized, 404: R.TaskGone, 409: R.TaskGone, 500: R.Unavailable, 502: R.Unavailable,
-                 503: R.Unavailable, 400: R.Rejected, 413: R.Rejected, 403: R.Rejected}
-        backend = self.backend()
-        for status, error in cases.items():
-            self.server.script["events"] = [status]
-            self.server.claimed["t" * 32] = {}
-            with self.assertRaises(error, msg=status) as caught:
-                backend.events("t" * 32, [])
-            self.assertEqual(caught.exception.status, status)
-            self.assertIn(f"scripted {status}", str(caught.exception), "the server's own words reach the log")
-
-    def test_a_429_is_transient_only_for_the_claim(self):
-        backend = self.backend()
-        self.server.script["claim"], self.server.script["events"] = [429], [429]
-        with self.assertRaises(R.Unavailable):
-            backend.claim(0)
-        self.server.claimed["t" * 32] = {}
-        with self.assertRaises(R.Rejected):
-            backend.events("t" * 32, [])
-
-    def test_the_screenshot_goes_as_multipart_with_the_png_and_its_label(self):
-        self.server.claimed["t" * 32] = make_task()
-        self.backend().screenshot("t" * 32, make_png(5, 2), "pre_submit")
-        self.assertEqual((self.server.shots[0]["png"], self.server.shots[0]["label"], self.server.shots[0]["size"]),
-                         (make_png(5, 2), "pre_submit", (5, 2)))
-
-    def test_the_resume_is_returned_as_bytes(self):
-        self.server.claimed["t" * 32] = make_task()
-        self.server.resume_bytes["t" * 32] = PDF
-        self.assertEqual(self.backend().resume("t" * 32), PDF)
-        with self.assertRaises(R.TaskGone):
-            self.backend().resume("u" * 32)
-
-    def test_an_answer_that_is_not_the_protocols_is_unavailable_not_a_crash(self):
-        class Session:
-            auth = None
-            cookies = type("C", (), {"set_policy": lambda self, p: None})()
-            def request(self, *a, **k):
-                r = mock.Mock(status_code=200)
-                r.json.side_effect = ValueError("<html>")
-                return r
-        backend = R.HttpBackend(self.server.url, FakeServer.TOKEN, session=Session())
-        with self.assertRaises(R.Unavailable):
-            backend.claim(0)
-
-    def test_the_address_is_checked_and_joined_properly(self):
-        for bad in ("", "example.com", "ftp://x", "http://", "//x"):
-            with self.assertRaises(ValueError, msg=bad):
-                R.HttpBackend(bad, "apxr_x")
-        with self.assertRaises(ValueError):
-            R.HttpBackend("https://x.example", "  ")
-        self.assertEqual(R.HttpBackend("https://x.example/apex/", "t").base, "https://x.example/apex")
-        self.assertEqual(R.HttpBackend("https://x.example", "t").base, "https://x.example")
-
-    def test_only_https_or_this_computer_counts_as_a_safe_way_to_carry_the_token(self):
-        self.assertTrue(R.HttpBackend("https://x.example", "t").secure)
-        self.assertTrue(R.HttpBackend("http://localhost:8000", "t").secure)
-        self.assertTrue(R.HttpBackend("http://127.0.0.1:8000", "t").secure)
-        self.assertFalse(R.HttpBackend("http://192.168.1.5:8000", "t").secure)
-        self.assertFalse(R.HttpBackend("http://apex.example.com", "t").secure)
-
-    def test_the_command_line_warns_about_http_but_never_prints_the_token(self):
-        with mock.patch.object(R.Runner, "run", return_value=0), mock.patch("builtins.print"):
-            R.main(["--server", "http://apex.example.com", "--token", FakeServer.TOKEN])
-        self.assertTrue(any("not https" in m for m in self.logs))
-        self.assertEqual(self.token_in_logs(), [])
-
-    def test_the_command_line(self):
-        with self.assertRaises(SystemExit) as e, contextlib.redirect_stderr(io.StringIO()):
-            R.parse_args(["--server", "https://x"])
-        self.assertEqual(e.exception.code, 2)
-        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
-            R.parse_args(["--token", "t"])
-        args = R.parse_args(["--server", "https://x", "--token", "t"])
-        self.assertEqual((args.server, args.token, args.profile_dir), ("https://x", "t", None))
-        self.assertEqual(R.parse_args(["--server", "s", "--token", "t", "--profile-dir", "/p"]).profile_dir, "/p")
-        with contextlib.redirect_stderr(io.StringIO()):
-            self.assertEqual(R.main(["--server", "not a url", "--token", "t"]), R.EXIT_AUTH)
-
-    def test_the_profile_the_command_line_opens_is_the_one_it_was_given(self):
-        opened = []
-        from runner import browsers
-        builtin = {**browsers.BUILTIN, "note": ""}
-        with mock.patch.object(R, "launch", lambda profile, headless, executable=None, debug_port=None: opened.append(profile) or self.browser()), \
-                mock.patch.object(R.BrowserChooser, "pick", lambda self_, config: builtin), \
-                mock.patch.object(R.Runner, "run", lambda self_: (self_.chooser.open({}, lambda *a: None).__enter__(), 0)[1]):
-            R.main(["--server", "https://x.example", "--token", "t", "--profile-dir", "~/my-profile"])
-            R.main(["--server", "https://x.example", "--token", "t"])
-        self.assertEqual(opened, [Path("~/my-profile").expanduser(), R.DEFAULT_PROFILE])
 
 
 # ── LocalBackend: the real hub, the real database, the real Orchestrator.finish_pass ──
@@ -1419,7 +1121,7 @@ class LocalBackendTests(Base):
             p.start()
             self.addCleanup(p.stop)
         self.db = JobsDB(path=self.path, user_id=1)
-        self.token = RunnerTokenStore(1, self.path).create("laptop")
+        self.token = {"id": RunnerTokenStore(1, self.path).builtin_id()}
         self.hub = RunnerHub(1, self.path, orchestrator_factory=self.orchestrator, profile_provider=lambda u: {"_flat": PROFILE},
                              screenshots_dir=self.shots_dir, root=self.dir / "resumes")
 
@@ -1586,11 +1288,10 @@ class BrowserTests(Base):
         codes = self.server.step_codes()
         self.assertEqual(codes[:2], ["runner_started", "opened_page"])
         self.assertIn("filled_fields", codes)
-        self.assertIn(("site_type", "greenhouse"), [(e["event"], e["data"]) for e in self.server.events])
+        self.assertIn(("site_type", "greenhouse"), [(e["event"], e["data"]) for e in self.server.sent_events])
         self.assertGreaterEqual(len(self.server.shots), 1)
         self.assertEqual(self.server.shots[0]["png"][:8], b"\x89PNG\r\n\x1a\n")
         self.assertEqual(self.server.results[0]["shots_before"], len(self.server.shots))
-        self.assertEqual(self.token_in_logs(), [])
 
     def test_a_real_captcha_in_a_real_browser_pauses_until_you_clear_it_and_then_fills_the_form(self):
         task_id = "d" * 32

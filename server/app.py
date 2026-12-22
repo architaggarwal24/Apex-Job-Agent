@@ -95,9 +95,12 @@ def _install_auth_gate(app: FastAPI, ui_dir: Path | None) -> None:
         return await call_next(request)
 
 
-def create_app(ui_dir: Path | None = DEFAULT_UI_DIR) -> FastAPI:
-    from core.config import VERSION
-    app = FastAPI(title="Apex Job Agent", version=VERSION)
+def create_app(ui_dir: Path | None = DEFAULT_UI_DIR, desktop_token: str | None = None) -> FastAPI:
+    """The engine's app. `desktop_token` (default: APEX_DESKTOP_TOKEN, set by the desktop
+    app for each launch) makes it answer only the Apex window (server/desktop_gate.py);
+    empty means no gate (the tests, and APEX_DEV_BROWSER=1 while developing)."""
+    from core.config import VERSION, cfg
+    app = FastAPI(title="Apex", version=VERSION, docs_url=None, redoc_url=None, openapi_url=None)
 
     # Screenshots of filled-in forms are personal data: served by a route that checks
     # the job is the caller's (server/routes/apply.py), never by a plain static mount.
@@ -112,28 +115,32 @@ def create_app(ui_dir: Path | None = DEFAULT_UI_DIR) -> FastAPI:
     from server.routes.answer_bank import router as bank_router
     from server.routes.autonomy    import router as autonomy_router
     from server.routes.kits        import router as kits_router
+    from server.routes.resume      import router as resume_router
+    from server.routes.backups     import router as backups_router
     from server.routes.assist      import router as assist_router
     from server.routes.follow_ups  import router as follow_ups_router
     from server.routes.prep        import router as prep_router
     from server.routes.analytics   import router as analytics_router
     from server.routes.notifications import router as notifications_router
-    from server.routes.runner      import router as runner_router
-    from server.routes.runner_tokens import router as runner_tokens_router
+    from server.routes.browser     import router as browser_router
     from server.routes.ghostwriter import router as gw_router
     from server.routes.settings    import router as settings_router
     from server.routes.sources     import router as sources_router
     from server.routes.views       import router as views_router
+    from server.routes.questions   import router as questions_router
     from server.routes.auth        import router as auth_router
     from server.routes.cloud       import router as cloud_router
     from server.websocket          import router as ws_router
 
     for r in [auth_router, on_router, jobs_router, apply_router,
               track_router, apps_router, review_router, queue_router, bank_router, autonomy_router,
-              kits_router, assist_router, follow_ups_router, prep_router, analytics_router, notifications_router, runner_router, runner_tokens_router, gw_router, settings_router, sources_router, views_router, cloud_router, ws_router]:
+              kits_router, resume_router, backups_router, assist_router, follow_ups_router, prep_router, analytics_router, notifications_router, browser_router, gw_router, settings_router, sources_router, views_router, questions_router, cloud_router, ws_router]:
         app.include_router(r)
 
     served = _install_ui(app, ui_dir)      # must come after the routers (catch-all mount)
     _install_auth_gate(app, served)
-    from server.routes.runner import RunnerUploadGuard
-    app.add_middleware(RunnerUploadGuard)   # outermost: runs before any body is read (see there)
+    token = cfg.DESKTOP_TOKEN if desktop_token is None else desktop_token
+    if token:
+        from server import desktop_gate
+        desktop_gate.install(app, token)    # outermost: nothing answers anyone but the Apex window
     return app

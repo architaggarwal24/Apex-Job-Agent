@@ -8,7 +8,7 @@
 //   Job search     job boards · job feeds · company boards · API keys
 //   Applying       who submits · practice & pace · how many a day · skip these · answers ·
 //                  resumes · where it runs · job-site logins · auto-submit (advanced)
-//   You & alerts   appearance · account · Apex account & sync · notifications
+//   You & alerts   appearance · account · Apex account & sync · notifications · backups
 //
 // The old one-section links (?s=providers, ?s=logins, …) still land on the right fold.
 // Plain JS for Node tests.
@@ -27,7 +27,8 @@ export const SETTINGS_FOLDS = {
   applying: [['modes', 'Who submits'], ['pace', 'Practice mode & pace'], ['limits', 'How many a day'], ['skip', 'Skip these'],
              ['answers', 'Answer bank'], ['resumes', 'Resumes'], ['runner', 'Where it runs'], ['logins', 'Job-site logins'],
              ['autonomy', 'Auto-submit (advanced)']],
-  you: [['appearance', 'Appearance'], ['account', 'Account'], ['cloud', 'Apex account & sync'], ['notifications', 'Notifications']],
+  you: [['appearance', 'Appearance'], ['account', 'Account'], ['cloud', 'Apex account & sync'], ['notifications', 'Notifications'],
+        ['backups', 'Backups']],
 }
 
 // The old section keys (and any fold key) -> [page, fold].

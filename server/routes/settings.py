@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from applier import apply_mode, browser_choice, executors
+from applier import apply_mode, browser_choice
 from core import agent_llm
 from scraper import apify_source, engines
 from scraper import sources as job_sources
@@ -120,11 +120,6 @@ async def save_settings(data: dict, _owner: int = Depends(require_owner)):
                 value = apply_mode.clean_mode(value)
             except ValueError as e:
                 raise HTTPException(400, str(e))
-        if key == "executor":
-            try:
-                value = executors.clean_mode(value)
-            except ValueError as e:
-                raise HTTPException(400, str(e))
         if key == browser_choice.CHOICE_KEY:
             try:
                 value = browser_choice.clean_choice(value)
@@ -180,6 +175,20 @@ async def save_settings(data: dict, _owner: int = Depends(require_owner)):
                 raise HTTPException(400, "min_salary_lpa must be a number of lakhs per "
                                          "annum, 0 or more (0 turns the check off)")
             value = f"{lpa:g}"
+        if key == "daily_search_time":
+            from core.daily_search import clean_time
+            try:
+                value = clean_time(value)
+            except ValueError as e:
+                raise HTTPException(400, str(e))
+        if key in ("skip_title_words", "skip_experience_gap", "search_work_mode"):
+            from intelligence import dealbreakers
+            try:
+                value = {"skip_title_words": dealbreakers.clean_title_words,
+                         "skip_experience_gap": dealbreakers.clean_gap,
+                         "search_work_mode": dealbreakers.clean_work_mode}[key](value)
+            except ValueError as e:
+                raise HTTPException(400, str(e))
         if key == "company_blacklist":
             lines = value.replace("\r\n", "\n").replace("\r", "\n").split("\n")
             value = "\n".join(l.strip() for l in lines if l.strip())
@@ -191,14 +200,19 @@ async def save_settings(data: dict, _owner: int = Depends(require_owner)):
             value = value.lower().strip()
             if value and not db.known_provider(value):
                 raise HTTPException(400, "Unknown provider for the browser agent")
-        if key == "runner_download_url":
-            value = value.strip()
-            if value and (not value.startswith("https://") or len(value) > 500 or any(c in value for c in " \n\r\t\"'<>")):
-                raise HTTPException(400, "runner_download_url must be an https:// link (or empty)")
         if key == "agent_enabled":
             value = value.strip().lower()
             if value not in ("true", "false"):
                 raise HTTPException(400, "agent_enabled must be true or false")
+        if key in ("tailor_resume", "auto_backup"):
+            value = value.strip().lower()
+            if value not in ("true", "false"):
+                raise HTTPException(400, f"{key} must be true or false")
+        if key == "resume_page_size":
+            from intelligence.resume_templates import PAGE_SIZES
+            value = {s.lower(): s for s in PAGE_SIZES}.get(value.strip().lower(), "")
+            if not value:
+                raise HTTPException(400, "resume_page_size must be A4 or Letter")
         if key == agent_llm.CAP_KEY:
             try:
                 value = agent_llm.clean_cap(value)

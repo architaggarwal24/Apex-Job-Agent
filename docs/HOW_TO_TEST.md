@@ -20,6 +20,7 @@ pip install -r requirements.txt      # now includes python-jobspy (login-free bo
 playwright install chromium
 cp .env.example .env
 cd frontend && npm install && npm run build && cd ..
+cd desktop && npm install && cd ..   # the app window (Tauri; needs Rust)
 ```
 
 - [ ] `npm run build` ends with the route list (`/`, `/applications`, `/insights`, `/profile`, `/settings`) and `frontend/out/` exists.
@@ -34,20 +35,23 @@ python tests/run.py
 - [ ] Single module example: `python -m unittest tests.test_lifecycle -v`.
 - [ ] The suite never touches your own Apex: each run gets a throwaway data folder, ignores your `.env` and makes no AI calls (`tests/__init__.py`).
 
-### 0.3 Start the server
+### 0.3 Start the app
+
+Apex is a desktop program. The engine (Python) runs inside the app's window and answers
+nobody else: a normal browser that opens its address gets "Apex runs in its own window".
 
 | Command | Use it for |
 |---|---|
-| `python main.py` | normal use: serves the built UI at http://127.0.0.1:8000 |
-| `python main.py --dev-ui` | editing the frontend: also runs `npm run dev`; open http://localhost:3000 |
-| `python main.py --schedule` | UI + a daily search at `SCHEDULE_TIME` (default 09:00, `TIMEZONE` default Asia/Kolkata) |
+| `cd desktop && npm run dev` | normal use while developing: opens the Apex window (needs Rust + `npm install` in `desktop/`) |
+| the installed app (`desktop/README.md` builds it) | normal use |
+| `python main.py --dev-ui` | editing the frontend in a browser: also runs `npm run dev`; open http://localhost:3000 (the window check is off) |
 | `python main.py --pipeline [--quick]` | one search run, then exit [NET][BROWSER] |
 | `python main.py --parse` | parse `resume.pdf` into the profile [LLM] |
 
 - [ ] Startup log shows `UI (built) → …`, the provider/model line, `Dry run: …` and `Press Ctrl+C to stop.`
 - [ ] Without `frontend/out`: log says `UI not built yet…` and `/` redirects to :3000 only under `--dev-ui`.
-- [ ] `APP_HOST` / `APP_PORT` in `.env` change the bind address.
-- [ ] Opening from another machine over plain http: set `COOKIE_SECURE=false` or the login cookie is dropped (localhost works either way).
+- [ ] Plain `python main.py` refuses to start ("Apex is a desktop app…", exit code 2).
+- [ ] While the app is open, paste its `http://127.0.0.1:<port>/` address into Chrome → the "Apex runs in its own window" page; `/api/stats` there → 403 JSON. The engine only listens on 127.0.0.1 and `/docs` does not exist.
 
 ### 0.4 Ctrl+C / shutdown
 
@@ -68,9 +72,9 @@ Where things live: `data/users.db`, `data/settings.db`, `data/profile.db`, `data
 - [ ] Changing `APP_SECRET_KEY` logs every browser out.
 - [ ] **Wrong encryption key scenario** (this is the "Could not decrypt" case):
   1. Save an API key in Settings → AI model → AI providers (or an SMTP password / Telegram token under You & alerts → Notifications).
-  2. Stop the server. Set `APP_ENCRYPTION_KEY` to a fresh key: `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`.
+  2. Close the app. Set `APP_ENCRYPTION_KEY` to a fresh key: `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`.
   3. Start again. Expect **one** startup WARNING: `[Crypto] N saved secret(s) can't be decrypted and read as empty: <names>. APP_ENCRYPTION_KEY is set and differs from data/.master.key, which is then ignored…`
-  4. Settings → AI model → AI providers shows that key as "Not set"; Job Site Sessions shows `unknown`; a resume variant download fails with "the resume could not be decrypted…". The server keeps running, nothing crashes, the key value is never printed.
+  4. Settings → AI model → AI providers shows that key as "Not set"; Job Site Sessions shows `unknown`; a resume variant download fails with "the resume could not be decrypted…". The app keeps running, nothing crashes, the key value is never printed.
   5. Remove the env var (or set it to the contents of `data/.master.key`) and restart: the secrets read again and no warning appears.
 
 ---
@@ -82,7 +86,7 @@ Where things live: `data/users.db`, `data/settings.db`, `data/profile.db`, `data
 - [ ] Open http://127.0.0.1:8000. The login page shows the Apex mark, the headline "Your job search, run for you. Nothing sent without you.", the animated flow `search → score → fill → you review → submit` that walks once and rests on "you review", and the note "Runs on your machine…".
 - [ ] "No account? Create one" is shown (sign-ups are open while there are no accounts). Subtitle: "The first account becomes the owner."
 - [ ] Empty fields → "Enter your email and password". Password under 8 characters → server message "Password must be at least 8 characters". Bad email → "Enter a valid email address".
-- [ ] Valid sign-up lands on Today; the sidebar footer shows your initial, your email and a sign-out button.
+- [ ] Valid sign-up lands on Today; the round button at the top right shows your initial; it opens your email and Sign out.
 
 ### 1.2 Sign in / sign out
 
@@ -106,7 +110,7 @@ Set `ALLOW_SIGNUP=true` in `.env`, restart, sign up a second user in a private w
 - [ ] Login page shows "Create one" again. The second account is **not** the owner: on Today the queue/search buttons are disabled with "Only the owner account can do this."
 - [ ] Owner-only API calls from this account → `403 "This action isn't available on shared accounts yet."`
 - [ ] Its Applications board is empty: jobs are per user. Its answer bank and resume variants are its own.
-- [ ] Settings → AI model, Job search and Applying show the yellow "You are not the owner account…" note; Runner tokens and Notifications sections say they are owner-only.
+- [ ] Settings → AI model, Job search and Applying show the yellow "You are not the owner account…" note; the Notifications section says it is owner-only.
 
 ### 1.5 Account settings (Settings → You & alerts → Account)
 
@@ -119,7 +123,7 @@ Set `ALLOW_SIGNUP=true` in `.env`, restart, sign up a second user in a private w
 
 ### 1.6 Command palette (Ctrl+K / ⌘K)
 
-- [ ] **Ctrl+K** anywhere (even while typing in a field) or the sidebar's **Jump to…** opens it; Ctrl+K again or Esc closes it. ↑ ↓ move, Enter runs, a click runs.
+- [ ] **Ctrl+K** anywhere (even while typing in a field) or the magnifier in the top bar opens it; Ctrl+K again or Esc closes it. ↑ ↓ move, Enter runs, a click runs.
 - [ ] Empty: **Actions** (Run a job search, Quick search, Score the Inbox, Switch theme, Sign out; *Cancel the running search* while one runs) and **Go to** (every page, every Applications tab, every Profile tab, every Settings page and fold).
 - [ ] Typing ranks: every word must start a word ("api k" → Settings › Job search › API keys & Apify; "prof edu" → Profile › Education); a job's title or company finds it under **Jobs** and Enter opens it in Applications with its panel.
 - [ ] **queue <words> [min fit]** — e.g. `queue data 90` → "Queue 3 Inbox jobs matching “data” with fit ≥ 90" (default 80); Enter queues exactly those (same rules as the Queue button: owner only, quality gate) → toast "Queued 3".
@@ -132,13 +136,26 @@ Set `ALLOW_SIGNUP=true` in `.env`, restart, sign up a second user in a private w
 - [ ] Upload a non-PDF → "Only PDF files are accepted" (client side; the API returns 400 with the same text).
 - [ ] Upload a PDF [LLM]: "Uploading & parsing…" then `✓ Parsed "<file>" — <name>, N skills found. Fields were overwritten — review every tab before saving.` `resume.pdf` appears in the project root.
 - [ ] Tabs Personal / Professional / Education / Identity, one section on the page at a time; the URL follows (`/profile/?t=education`), a reload or pasted link opens that tab, an unknown `?t=` opens Personal. Each tab shows how many fields are still empty (fields marked optional don't count) and the number drops as you type. Fields come in a sensible order (Full Name first). Dropdowns for gender, relocation, work mode, authorisation, sponsorship, veteran and disability status.
-- [ ] Edit a field in Professional and one in Education: both tabs get a yellow dot, the save bar reads "2 unsaved changes across 2 tabs" and "Save changes (2)"; switching tabs keeps the edits; one Save stores both.
+- [ ] Edit a field in Professional and one in Education: both tabs get a blue dot and the save dock appears: "2 unsaved changes in 2 tabs", with **Discard** and **Save changes**; switching tabs keeps the edits; one Save stores both.
 - [ ] Phone width: the tabs scroll sideways in one row; the page itself never scrolls sideways.
 - [ ] There is one **Full Name** field and no first/last name fields; after saving "Archit Aggarwal", `GET /api/profile/flat` shows `first_name` "Archit" and `last_name` "Aggarwal" (forms that ask for the halves still get them).
 - [ ] **GitHub** and **LinkedIn** show the fixed part (`github.com/`, `linkedin.com/in/`) and take only the user name; pasting a full URL collapses to the user name, and the stored value is the canonical URL.
-- [ ] Edit two fields: button reads "Save changes (2)"; after saving "✓ Saved 2 field(s)". Reload: values persist.
+- [ ] The save dock is only there while something is unsaved. After saving it says "Saved 2 fields" and goes away. Reload: values persist. Empty fields have a dashed outline; each tab says how many are empty.
 - [ ] Nothing changed → Save disabled.
 - [ ] `python main.py --parse` does the same parse from the command line [LLM].
+
+## 2b. Resume (top bar → Resume)
+
+- [ ] First visit: "Build your resume once" with **Read it from my resume file** [LLM][OWNER], **Start from my profile** and "Or paste the text of your resume". With no resume uploaded, reading the file → "There is no resume text to read…". Reading it → "Your resume is ready to edit": every job, bullet, project, degree and skill is there in your own words; contact details missing from the resume are filled from the Profile.
+- [ ] A second account sees the page but the three buttons are disabled ("Only the owner account can do this."); it can still type and save a resume of its own.
+- [ ] Tabs Edit / Review / Versions, the tab in the URL (`/resume/?t=review`). Edit: Contact, Summary, Experience, Projects, Education, Skills (groups, comma separated), Certifications, Awards, Languages. Add, move up/down and remove entries and bullets (removing an entry asks first).
+- [ ] Type anything → the preview on the right follows within a second; the save dock appears with **Discard** and **Save** → "Saved as version N". Leaving the page with unsaved edits asks first.
+- [ ] Designs: Classic, Modern (marked "two columns": some older tracking systems read two columns out of order), Minimal, Executive. Each shows every section, including projects, certifications, awards and languages.
+- [ ] **PDF**, **Word**, **LaTeX** download what is on screen, saved or not, as `<Your_Name>_Resume.pdf|docx|tex`. The PDF's text can be selected; the Word file opens in Word; the .tex compiles on Overleaf. A name like `R&D \input{x}` comes out literally, never as a LaTeX command.
+- [ ] No Playwright Chromium on the PC (installed app): the PDF is printed with Edge (else Chrome). Neither → "The PDF could not be printed: no Chromium, Edge or Chrome could be started…".
+- [ ] Review → **Review my resume** [LLM][OWNER]: a score out of 100 (computed from the sections: experience 35%, skills 25%, projects 20%, summary 10%, education 10%), a verdict, a bar and reasons per section, Top fixes (your line struck through, the rewrite under it), keywords often asked for, filler to cut. **Use this wording** puts the rewrite into your edits (unsaved); a line edited since → "That line has changed since the review…".
+- [ ] Versions: every save, newest first; **Restore** makes an old one the newest version ("Restored as version N"); with unsaved edits it asks first. The last 50 are kept.
+- [ ] **Tailor my resume for each application** (on by default) and **Page size** A4 / Letter, on the page; a second account cannot change them. The API refuses `tailor_resume=maybe` and `resume_page_size=A3` (400).
 
 ---
 
@@ -153,17 +170,17 @@ Five pages in a left menu: **Start here** · **AI model** (AI providers, Browser
 
 ### 3.1 You → Appearance (per browser, no save button)
 
-- [ ] Theme: **Light** (default: soft lavender page, white cards, coral accent), **Dark** (deep aubergine), **Follow system** — one design ("Deck": Bricolage Grotesque headings and big numbers, Inter Tight text, JetBrains Mono data, rounded cards on a violet shadow) in two colourways. The sun/moon button at the bottom of the sidebar flips light ↔ dark from any page. After updating, run `npm install` in `frontend/` once (the fonts changed).
+- [ ] Theme: **Light** (pale grey-green board, dark ink), **Dark** (night desk), **Follow system**: one design (DESIGN.md) in two colourways, amber only ever for what waits for you. The sun/moon button in the top bar flips light and dark from any page. **Sound** turns the soft cues on or off (so does the speaker in the top bar). After updating, run `npm install` in `frontend/` once (the fonts and icons changed).
 - [ ] Follow system: change the OS appearance while the app is open → it follows without a reload.
 - [ ] Density (Compact / Comfortable / Spacious), Text size (Small … Extra large), Motion (Follow system / Reduce / Full).
 - [ ] Reload: everything is kept (`localStorage["apex-prefs"]`, applied before first paint — no flash). A browser that still has an old theme saved (Graphite, Paper…) opens in Light.
 - [ ] "Reset appearance options" restores the options but keeps the chosen theme.
-- [ ] Phone width: the sidebar becomes a top row; Applications shows the list, and opening a job slides the pane over it.
+- [ ] Phone width: the pages move to a tab bar at the bottom (Today, Applications, Questions, Resume, More); opening a job slides its panel over the list.
 
 ### 3.2 AI → AI providers [OWNER]
 
 - [ ] The active provider card is first; grey dot = "No API key yet", green = "Ready to use".
-- [ ] Paste an API key; the save bar (only under AI providers) reads "1 unsaved change(s)"; going to another page keeps the edit and the AI model link gains a yellow dot.
+- [ ] Paste an API key; the save dock (only under AI providers) reads "1 unsaved change(s)"; going to another page keeps the edit and the AI model link gains a blue dot.
 - [ ] Save → "Saved 1 setting(s)". Reload: the key shows masked (`••••••••` + last 4) and is never returned in full (`GET /api/settings/raw/<key>` → 403).
 - [ ] Saving placeholder text like `your_openai_key_here` → "That looks like placeholder text, not a real API key".
 - [ ] Test [LLM][NET]: `✓ Connected to <model> in N ms — replied "…"`. A wrong key gives a readable ✗ error, a dead URL "Timed out waiting for the provider…". A successful test ticks the "llm" item of the Today checklist.
@@ -179,7 +196,7 @@ Five pages in a left menu: **Start here** · **AI model** (AI providers, Browser
 - [ ] Under every provider's model a line says whether it can drive the browser agent: a green **vision** chip + "Sees pages · good for the browser agent" (gpt-4o, gpt-4.1, Claude, Gemini 2/3…), yellow "can drive the browser agent, may miss things on long forms" (gpt-4o-mini, qwen2.5-vl, Llama 4…), grey **text only** + red "it cannot see pages" (deepseek-v3.2, qwen3:8b…), or "Not on the known list · press Test agent to check".
 - [ ] **Test agent** (on a provider card, or in the Browser agent fold) [LLM]: the server takes a real browser screenshot of a small form and asks the model three things about it in a fixed JSON shape. A seeing model → the line turns into "✓ Agent test passed · Read the form correctly … in N s"; a text-only one → "✗ Agent test failed · … misread …" or "did not answer in the agent's JSON format". The result belongs to that provider + model only.
 - [ ] **Browser agent** fold: Provider (default "Same as above (<active>)", else any set-up provider), Model (empty = that provider's model), the same badge, Test agent, and "Stop an application after (US$ of AI use)" (default 0.25, 0.01–5; outside → 400). Summary: "Same as above (deepseek-ai/deepseek-v3.2) · stops at $0.25 per application" or "Uses <provider> / <model> · …". A model not on the price list says its cost is estimated high on purpose.
-- [ ] The agent's AI calls go through the server: `POST /api/runner/llm/chat/completions` with the runner token and `X-Apex-Task: <a task this runner holds>` (OpenAI chat-completions shape). No header → 400; a task it does not hold → 409/404; a session cookie → 401; streaming or a linked (non-inline) image → 400. The provider gets the saved key and the agent's model, never the runner token; the runner never gets the key. Each task stops after 80 calls or its dollar cap (429, "…reached its AI budget of $0.25…").
+- [ ] The agent's AI calls go through the engine's budget check for the task it is working on (OpenAI chat-completions shape, inside the app; no network port). Each task stops after 80 calls or its dollar cap ("…reached its AI budget of $0.25…").
 
 ### 3.3b AI model → AI job scoring [OWNER]
 
@@ -202,10 +219,9 @@ Each fold has its own Save and shows its result inline.
 - [ ] Most applications per day (0 = no limit) and Minimum fit score (0–100). Live line "In force now: a of l today" (+ "(dry run: the cap is not enforced)" in dry run).
 - [ ] Out-of-range threshold → 400 from the server shown inline.
 
-**Where it runs** (with the runner tokens)
-- [ ] Three cards: My computer (recommended) / My computer when it is on, else this server / This server (`executor` runner / auto / server). Save → summary follows.
-- [ ] With My computer (or the fallback) picked, **Which browser on your computer** appears: Default browser, Google Chrome, Microsoft Edge, Opera, Brave, Dia, Comet, Add your browser (`runner_browser`). Before any runner has started it says "Start the runner once…"; afterwards each option says "Installed on <token label>" / "Not found on …", and Default says what that computer's default is ("Laptop: Firefox — can't be driven, so Google Chrome is used"). The list refreshes every 15 s.
-- [ ] Add your browser → a path box (`runner_browser_path`). A Firefox / Safari / Zen… path is explained at once ("… is not Chromium-based, so the agent cannot drive it") and Save stays disabled. Another path → Save → within half a minute the runner's check shows ("Laptop: Chromium-based — ready", or why not). Bad values over the API are refused (`runner_browser` = firefox → 400; a path with a line break or over 400 characters → 400). The summary reads "On your own computer · Edge".
+**Where it runs**
+- [ ] One choice: **Which browser** the app opens for applications: Default browser, Google Chrome, Microsoft Edge, Opera, Brave, Dia, Comet, Add your browser (`runner_browser`). Each option says "Installed on This computer" / "Not found on This computer", and Default says what this computer's default is ("Firefox — can't be driven, so Google Chrome is used"). Before the first check it says the app is still looking. The list refreshes every 15 s.
+- [ ] Add your browser → a path box (`runner_browser_path`). A Firefox / Safari / Zen… path is explained at once ("… is not Chromium-based, so the agent cannot drive it") and Save stays disabled. Another path → Save → within half a minute the check shows ("Chromium-based — ready", or why not). Bad values over the API are refused (`runner_browser` = firefox → 400; a path with a line break or over 400 characters → 400). The summary reads "This computer · Edge".
 
 **Auto-submit (advanced)**
 - [ ] Kill switch is OFF by default ("OFF - everything waits for you"). Toggle → "Autonomy is ON".
@@ -228,12 +244,6 @@ Each fold has its own Save and shows its result inline.
 - [ ] A non-PDF renamed `.pdf` → "the file is not a PDF…"; > 5 MB → "The file is larger than 5 MB"; 11th variant → "you already have 10 resumes; delete one first"; duplicate label refused.
 - [ ] Make default / Delete (confirm). Files are stored encrypted under `data/resumes/<uid>/`.
 
-**Runner tokens** [OWNER]
-- [ ] Create token with a label: the `apxr_…` token is shown **once** with "Copy the token… it will not be shown again"; Copy → "Token copied"; "I have saved it" hides it.
-- [ ] Table: Label, Status (offline until a runner connects, online afterwards, revoked), Created, Last seen (refreshes every 15 s).
-- [ ] Revoke → confirm → "Revoked"; a runner using it stops with exit code 2.
-- [ ] 11th active token → "you already have 10 active runner tokens; revoke one first".
-
 **Notifications** [OWNER]
 - [ ] Send e-mail toggle + SMTP host, port, security (STARTTLS / SSL/TLS / none), user, password, from, to. Send Telegram toggle + bot token, chat id.
 - [ ] Secret fields show a "set / not set / will be cleared" badge and never show the value; Clear empties it on Save.
@@ -250,8 +260,8 @@ Each fold has its own Save and shows its result inline.
 ### 3.5 Applying → Job-site logins
 
 - [ ] **On your computer: bring your logins**: "Download the extension" gives `apex-bring-my-logins.zip`. Unzip; Chrome/Edge/Opera/Brave/Dia/Comet: `chrome://extensions` → Developer mode → Load unpacked → the folder; Firefox: `about:debugging` → Load Temporary Add-on → `manifest.json`.
-- [ ] Start the runner: it prints "Bring my logins: … enter the code 123 456 (valid 15 minutes…)". Click the extension icon: without a runner it says "The Apex runner is not running on this computer"; with one it asks for the code (a wrong one → "wrong or old code"), then lists the job sites with "logged in" / "not logged in here". **Copy my logins to Apex** → "Copied your logins for linkedin.com, … The Apex browser has them within half a minute." The runner's next application opens already logged in.
-- [ ] Only job sites are copied (Google, mail… never); a web page cannot talk to the helper (it answers only on 127.0.0.1, and only to the extension); the values are never in the runner's log; nothing goes to the server. `--no-logins-bridge` turns the helper off.
+- [ ] **Show a pairing code** gives "123 456 (valid 15 minutes)". Click the extension icon: with the app closed it says Apex is not running on this computer; with it open it asks for the code (a wrong one → "wrong or old code"), then lists the job sites with "logged in" / "not logged in here". **Copy my logins to Apex** → "Copied your logins for linkedin.com, … The Apex browser has them within half a minute." The next application opens already logged in.
+- [ ] Only job sites are copied (Google, mail… never); a web page cannot talk to the helper (it answers only on 127.0.0.1, and only to the extension); the values never appear in the logs.
 
 - [ ] Rows LinkedIn / Indeed / Naukri with a status dot: grey not logged in, green logged in ("Session saved Nh ago"), yellow expired, red unknown.
 - [ ] After a pipeline run where you logged in (§4) the row turns green.
@@ -259,19 +269,27 @@ Each fold has its own Save and shows its result inline.
 
 ---
 
+### 3.6 You & alerts → Backups [OWNER]
+
+- [ ] **Back up every day while Apex is open** is on by default; a backup appears a couple of minutes after the app starts when the newest is a day old (or there is none). The newest 7 are kept, in the data folder's `backups/`.
+- [ ] **Back up now** → "Backed up (N KB)" and a new row with **Download** (`apex-backup-YYYYMMDD-HHMMSS.zip`). Inside: `data/*.db`, `data/resumes/…`, `data/cookies/…`, `resume.pdf`, `manifest.json` - and never `.master.key`, sessions or screenshots.
+- [ ] The yellow box says where your key is (the `.master.key` path, or `APP_ENCRYPTION_KEY`). Restore on a spare folder: unzip, put the key back, start Apex → jobs, profile, resumes and settings are all there.
+- [ ] A second account sees "Only the owner account can make and download backups."; `/api/backups` is 403 for it; `/api/backups/..%2Fjobs.db` is 404.
+
 ## 4. Today
 
-- [ ] Heading "Good morning / afternoon / evening" + long date; chip with provider/model; "Dry run" chip when on. **Run search** and **Quick run** sit top right; while a search runs Quick run becomes **Cancel**.
-- [ ] **Set up Apex** checklist (resume, profile, search prefs, llm, login, search): "N of 6 done" with a thin progress line; click the header to fold it. "Go" links: the LLM step opens Settings → AI model → AI providers (`/settings/?s=providers`), the login step Settings → Applying → Job-site logins, resume/profile open Profile. It disappears once all six are done.
+- [ ] A greeting and the date, then one headline that says what the day comes down to ("3 applications need your call", "2 questions to answer", "Nothing needs you right now"), with one amber button that goes there. Under it the provider and model (a link to AI providers), and "Practice mode, nothing is sent" when it is on. **Run search** and **Quick search** sit at the right; while a search runs Quick search becomes **Stop the search**.
+- [ ] **Set up Apex**: a ring with one segment per step ("2/7") and the steps beside it; the next one to do is open, click another to open that one instead. With no applications yet it sits at the top, later at the bottom. The LLM step opens Settings, AI providers; the login step Job-site logins; resume and details open Profile. It disappears once every step is done.
 - [ ] Search prefs inline: Save is disabled until both titles and locations have a value → "Search preferences saved".
-- [ ] **Counts** strip (counts animate up): To triage (Inbox), Needs you (yellow dot, pulses when > 0), Ready to review, Interviews in 48 h, Follow-ups due. Each tile is a link to the matching filter (`?needs_you=1`, `?ready_for_review=1&view=review`, `?stage=recruiter_screen,technical_round,hiring_manager&next_step_within=48`, `?followups=due`).
-- [ ] **Waiting on you**: blocked jobs (with the reason as the badge) then ones ready to review, best score first, each a link into Applications; "No job is waiting on you…" when none.
-- [ ] **Follow-ups due**: "No follow-ups due. Nice." when empty. With items: kind (Check in / Thank you / Ask for news), link to the job, due time, draft text; Copy → "Draft copied", Done → "Marked done", Snooze 1/3/7 days → "Snoozed for N day(s)". The draft is written by the model when missing [LLM].
-- [ ] **Queue** card: state badge (stopped / paused / working / running), "N queued", Pause/Resume [OWNER] → "Queue paused" / "Queue resumed" (survives a restart), today's budget bar, "Next apply" countdown ticking every second.
+- [ ] The figures on a line: Ready to review, Needs you, Questions, Interviews in 48 h, Follow-ups due, New jobs. Each opens the matching filter (`?ready_for_review=1&view=review`, `?needs_you=1`, `/questions`, `?stage=recruiter_screen,technical_round,hiring_manager&next_step_within=48`, `?followups=due`, `/applications`).
+- [ ] **Your call**: the ones ready to review, then the blocked ones, best score first, as rows of the board (fit, job, why, stage, time), each a link into Applications; a line that says so when there are none.
+- [ ] **Follow-ups due**: "None due…" when empty. With items: kind (Check in / Thank you / Ask for news), link to the job, due time, draft text; Copy → "Draft copied", Done → "Marked done", Snooze 1/3/7 days → "Snoozed for N day(s)". The draft is written by the model when missing [LLM].
+- [ ] **The agent**: the next application as a countdown that ticks every second (or "Nothing queued", "Working on one now", "Paused"), its state (Stopped / Paused / Filling / Running), today against the daily limit, how many are queued, Pause/Resume [OWNER] → "Queue paused" / "Queue resumed" (survives a restart).
 - [ ] **Job search** [OWNER][NET]: Run search → "Starting…" then the toast "Search running in the background…". With the default engines (`search_engine_linkedin|indeed|naukri` = `jobspy`) **no browser window opens and no login is needed**: LinkedIn, Indeed and Naukri are searched through python-jobspy. The log shows `linkedin (jobspy): N listings, M with a company apply form`. **Locations name your country:** a saved "Delhi" is searched as "Delhi, India" (your profile country), "Remote" as remote jobs in India, and results in another country that are not remote (e.g. "Ann Arbor, MI, USA", "Delhi, MI, USA") are dropped (`server.log`: "N outside India and not remote dropped"). A location that names a country on purpose ("Berlin, Germany") keeps that country's results. Same for the Apify engine. New jobs appear in Applications as they are scored. Quick run uses 2 titles × 2 locations. Cancel → "Cancel requested…".
 - [ ] **Settings → Job search → Job boards**: set a board's engine to `Browser — your saved login`: that board opens the old browser window and asks for the login once [BROWSER]; the others stay login-free. `Apify actor — needs a token` runs the Store actor named under API keys → "Apify" with your token (free plan, $5/month usage) [NET]; with no token the search log says `naukri: FAILED — no Apify token…` for that board only. Bad values are refused ("search engine must be one of: jobspy, apify, browser"; an actor must be `owner~name`); "Results per title × location" 1–200 and "Only postings newer than" 0–8760 h are validated the same way.
 - [ ] **Settings → Job search → API keys & Apify**: Adzuna app id + key (developer.adzuna.com, free), JSearch key (RapidAPI, 200 free calls/month), Himalayas key (optional). Saved keys show masked (`••••1234`) and a "set" badge; `GET /api/settings/raw/jsearch_api_key` → 403. Until a key is there the source line says "needs a key" and the search log says `skipped (needs a key in Settings (…))` rather than failing.
 - [ ] **Settings → Job search → Job feeds**: one switch per feed and per ATS vendor (21 in all), each with its last run ("never run" / time — N found / error); untick Remotive → Save → `GET /api/settings` has `"search_sources": {"remotive":false}`. **Company boards** (its own section): table of boards followed (company, ATS, slug, learnt/you, last run), Pause/Resume, Remove (confirm), and "Follow a board" by pasting a link (`https://boards.greenhouse.io/<slug>/…`) or picking the ATS + slug; a LinkedIn link is refused with "That link is not a company board on a supported ATS…". A second account sees every section read-only.
+- [ ] **Settings → Job search → Job feeds → Search every day at** (`daily_search_time`, HH:MM, empty = off): set it two minutes ahead and keep the app open → a search starts by itself at that time, once that day (it does not run again when you reopen the app the same day). `25:00` or `9am` → 400. With the app closed nothing runs.
 - [ ] **Login-free sources** (incl. Adzuna and JSearch once their keys are saved) run after the boards in the same search (log: "Searching Himalayas…", "Searching N Greenhouse board(s)…"): Himalayas, Jobicy, Remotive, Remote OK, We Work Remotely, HN "Who is hiring?", Arbeitnow, plus every company board on Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Recruitee, Teamtailor, Personio, Breezy, Pinpoint, BambooHR and Polymer that the agent follows. `GET /api/sources` lists each with `enabled` and its last run (found / error); `POST /api/settings {"search_sources": {"remotive": false}}` turns one off (unknown names → 400). Remotive/Jobicy/HN are throttled between calls — a second search within the window logs "skipped (asked N min ago…)".
 - [ ] **Company boards are learnt automatically**: after a search whose results link to e.g. `boards.greenhouse.io/<slug>/…`, `GET /api/sources/companies` shows that slug with `origin: "harvest"`; the next search reads the board itself. Add one by hand: `POST /api/sources/companies {"url": "https://jobs.lever.co/<company>"}` or `{"vendor":"ashby","slug":"<org>"}` (owner only; 409 if already followed, 400 for an unknown ATS link); `PUT …/{id} {"enabled": false}` pauses it; `DELETE …/{id}` removes it; a second account gets 403 on writes and its own empty list.
 - [ ] Listed-only sources are filtered by your search titles and locations (a "Backend Engineer" search keeps "Senior Backend Engineer (Python)" in Bengaluru or Remote, not a Berlin on-site role); the same opening seen on Himalayas and on the company's Greenhouse board is stored once.
@@ -287,33 +305,43 @@ Seed data without the internet: `POST /api/applications/queue` etc. need real jo
 run one search (§4) or insert rows the way the tests do (`tests/` have helpers that create
 jobs through `db.jobs_db`). The checks below assume at least a handful of jobs in `found`.
 
-### 5.1 Workspace: tabs, list, keys
+### 5.1 Workspace: the board, the stages, keys
 
 - [ ] The page fills the window and never scrolls as a whole: the list and the job pane scroll on their own.
-- [ ] Header: "N to triage · N need you · N to review · N applied", live dot ("live" green = SSE, "polling" yellow), and a ⋯ menu with **Purge dupes** (confirm "Remove duplicate jobs?") and **Clear all jobs**.
-- [ ] Tabs with counts: **Inbox** (new jobs, the default) · Queued · In progress · Needs you · Review · Applied · Archive (skipped + failed). The counts follow the search and filters.
-- [ ] **Inbox opens as a deck of cards** (Cards / List switch beside the filters; List is `?view=list` and survives a reload). One job at a time, best fit first: company · place · age, big title, "Applies on greenhouse — no login" (or the board), salary, the fit (solid number = AI, outlined = quick match) with *why*, and the start of the posting. Behind it the next card; left "Up next" (next six); right: the live search, what is **Queued** (and "applying now…"), what **Needs you**.
-- [ ] Decide: **→ / Q** or drag the card right = queue (a green "Queue →" stamp grows as you drag); **← / X** or drag left = skip; **↓ / L** = later (to the back of the deck); **↑ / Enter** or *Details* = the job's panel (Esc closes); **O** opens the posting. The card flies off at once — nothing waits for the server.
-- [ ] Every queue / skip (cards, list, bulk, panel) shows a dark toast "Queued “AI Engineer”" with **Undo (Z)** and a 6-second fuse. Undo puts the job back where it was (an unqueue, or skipped → Inbox) and back on top of the deck: "Back where it was: “AI Engineer”". Skipping a job that needed you can't be undone by a legal move, so no Undo is offered there.
+- [ ] Header: "3 need your call, 1 being filled in, 3 new, 4 sent"; it adds "Refreshing every 20 s" only when the live stream is down. The ⋯ menu has **Remove duplicate jobs** (confirm "Remove duplicate jobs?") and **Clear all waiting jobs**.
+- [ ] Top bar: the live strip says what the agent is doing ("Filling Atlassian", with a marker on the step it is on; the running search; "Idle, 3 waiting on you"; "Agent is idle"). Amber badges: Applications = how many wait for you, Questions = how many there are to answer.
+- [ ] **Everything** (`?view=all`, where the top bar's Applications link lands): all applications grouped Your call, With the agent, In talks, New jobs, Sent, Closed. Every row gives its reason and a stage label. On a wide window the first one that waits for you opens beside the board, once; close it and it stays closed.
+- [ ] When a stage changes while you look, the row's label turns over letter by letter and the row moves to its new group. With reduced motion both just change.
+- [ ] The stages are stops on a line, with counts: Everything, **Inbox** (new jobs; also what a bare `/applications` opens), Queued, In progress, Needs you, Review, Applied, Archive (skipped + failed). The counts follow the search and filters.
+- [ ] **Inbox opens one by one** (One by one / List switch at the right; List is `?view=list` and survives a reload). One job at a time, best fit first: the fit as a ring (solid = AI, pale = quick match), company, big title, pay, where it applies, *why* it fits, and the start of the posting. Behind it the next card; at the right "Up next", what is **With the agent**, what **Needs you**, and the live search.
+- [ ] Decide with the keys under the card (mouse, touch, or the keyboard key printed on each; the key on screen goes down with yours): **→ / Q** or drag the card right = queue (an amber "Queue" stamp grows as you drag); **← / X** or drag left = skip; **↓ / L** = later (to the back of the deck); **↑ / Enter** or *Details* = the job's panel (Esc closes); **O** opens the posting. The card flies off at once: nothing waits for the server.
+- [ ] Every queue / skip (cards, list, bulk, panel) shows a glass toast "Queued “AI Engineer”" with **Undo (Z)** and a 6-second fuse. Undo puts the job back where it was (an unqueue, or skipped → Inbox) and back on top of the deck: "Back where it was: “AI Engineer”". Skipping a job that needed you can't be undone by a legal move, so no Undo is offered there.
 - [ ] Something the server refuses moves back by itself with the reason: e.g. queue a job scored 25 → "Not queued: Score 25 is below the threshold of 30" and it stays in the Inbox.
-- [ ] **Live while a search runs**: jobs are saved as each board / the feeds return them (not all at the end), each with its pre-filter and quick match, so the Inbox fills during the search. An open Applications page shows "↑ N new jobs found" beside the filters and the Inbox count ticks up; the card you are reading stays on top (a better job arriving does not swap it). Click the pill to bring the new ones up (list rows that arrived flash once). The AI scoring (when on) still runs once, after the search.
+- [ ] **Live while a search runs**: jobs are saved as each board / the feeds return them (not all at the end), each with its pre-filter and quick match, so the Inbox fills during the search. An open Applications page shows "N new jobs found" beside the stages and the Inbox count ticks up; the card you are reading stays on top (a better job arriving does not swap it). Click the pill to bring the new ones up (list rows that arrived flash once). The AI scoring (when on) still runs once, after the search.
 - [ ] While data loads, pages show grey shimmering placeholders in the shape of what's coming (rows, cards) instead of "Loading…".
 - [ ] After a few decisions the header shows "N to go · M decided · about K min left at your pace". At the end: "Inbox zero." with a link to run a search. A second account sees its own (empty) deck; the Queue button is disabled for it.
 - [ ] Toolbar: search (title/company/place, `?search=`), **Filters** (with the number active), your first saved views as one-click pills, **Company form** (`?form=1`).
 - [ ] **Filters** opens a panel on the right; every change applies at once and the footer reads "Show N of M jobs". Sections: **Where** (location contains, Remote / Hybrid / On-site), **Money & freshness** (minimum salary in LPA — read from the posting: "₹10L–₹15L", "12–18 LPA", "₹50,000 a month" = 6 LPA; "Hide jobs that don't state a salary"; posted within 24 h / 3 / 7 / 30 days, else when found), **Fit** (score between, scored by AI / quick match / not scored, seniority from the title), **Company & source** (only / never these companies, comma-separated; which boards; applies on greenhouse / lever / … / the board itself; company form only). Esc or the footer button closes it.
 - [ ] Every filter is in the URL (`?work=remote&sal=12&age=7&kind=ai&level=senior&co=…&xco=…&source=linkedin,indeed&ats=greenhouse,none`) and shows as a chip under the toolbar with ✕; **Clear all** keeps the search text and the tab.
 - [ ] **Saved views**: name the current filters in the panel → "Saved the view “Remote AI ≥ 70”" (saved on the server, per account, so it is there on another device; same name replaces it; at most 30). Apply from the panel or the toolbar pill; delete with ✕. Another account never sees yours. The cards deck shows only the filtered jobs too.
-- [ ] List: one row per job — fit (number + 5-segment meter), title, company · place, "→ greenhouse" when it applies on a company form, source, age; sorted by fit (click a column header to sort; again to flip). Over 150 rows → "Show N more".
+- [ ] List: one row per job — fit (number + 5-segment meter), title, company · place, the company form it applies on, source, age; sorted by fit (click a column header to sort; again to flip). Over 150 rows → "Show N more".
 - [ ] **Every job has a fit score, even with AI scoring off.** New jobs get an instant *quick match* from keywords (your search titles and current role, resume skills, seniority vs. years of experience, location) — drawn with an **outlined** meter, tooltip "Quick match from keywords"; the pane's "Why this score" starts "Quick match (keywords): title matches “AI Engineer”; 3 of your skills mentioned (…)". An AI score (solid meter) replaces it when AI scoring is on. A quick match never auto-skips, never passes the quality gate and never triggers autonomy: those still need an AI score (`GET /api/applications/{id}` keeps `ai_score` null, `fit_kind` "quick").
-- [ ] **Score Inbox** (header, owner): scores every Inbox job at once → "Scored N Inbox jobs by keywords. For a closer look, turn on AI scoring in Settings → AI model." With AI scoring on it then scores the Inbox jobs without an AI score in the background on the progress bar ("Scoring with AI · 3 of 40", then "Scoring finished — 40 jobs scored by AI") and the list refreshes; during a search it says AI scoring waits. Disabled for other accounts (the server returns 403).
+- [ ] **Score new jobs** (header, owner): scores every Inbox job at once → "Scored N Inbox jobs by keywords. For a closer look, turn on AI scoring in Settings → AI model." With AI scoring on it then scores the Inbox jobs without an AI score in the background on the progress bar ("Scoring with AI · 3 of 40", then "Scoring finished — 40 jobs scored by AI") and the list refreshes; during a search it says AI scoring waits. Disabled for other accounts (the server returns 403).
 - [ ] List keys (not while typing): `j`/`k` next/previous **and open it**, `q` queue (owner), `x` skip, `z` undo, `o` open the posting, `space` select, `Esc` clear selection / close the pane. After `q` or `x` the next job opens at once. A failed job can be re-queued but not skipped (the lifecycle doesn't allow failed → skipped).
 - [ ] Bulk: tick rows (or the header box for all) → bar "N selected · Queue · Skip · Clear". Queue reports what was refused ("Queued 5 — 2 not queued: Score 25 is below the threshold of 30").
-- [ ] Link-ins from Today: `?needs_you=1` → Needs you tab; `?ready_for_review=1&view=review` → Review queue; `?stage=recruiter_screen,technical_round,hiring_manager&next_step_within=48` → Applied, narrowed; `?followups=due` → "Filtered: every stage". A mixed `?stage=found,offer` shows "Filtered: Found, Offer".
+- [ ] Link-ins from Today: `?needs_you=1` → Needs you tab; `?ready_for_review=1&view=review` → Review queue; `?stage=recruiter_screen,technical_round,hiring_manager&next_step_within=48` → Applied, narrowed; `?followups=due` → "Filtered, every stage". A mixed `?stage=found,offer` shows "Only Found, Offer".
 - [ ] Applied tab: List / **Board** toggle; the board has one column per post-submission stage, each scrolling on its own; drag a card between them (illegal drops are refused with a message).
-- [ ] Pipeline analytics moved to the bottom of **Insights**.
 - [ ] Open a second browser tab on Applications; queue a job in the first: the second updates within a second (SSE).
 
-### 5.2 Side panel
+### 5.2 Deciding: the Review sheet
+
+- [ ] **Review**: one application at a time on a sheet. The ring has one segment per field the agent filled, amber = check this one; hover or focus a field and its segment thickens. Under it the trail (found, scored, filled N fields in N s, your call).
+- [ ] Fields to check come first; **Show all N fields** lists every one with where its value came from. Click a value (or press **E**) to change it.
+- [ ] Keys: **S** skip, **N** next, **E** change, **A** approve and send, **?** help. Typing in a field never triggers them.
+- [ ] **Approve and send**: the key goes down, the ring closes and turns green, two notes play, the sheet lifts and the next one comes up. The board says "Sent" only once the application really went. If the server refuses: one low note, the reason in a toast, and the sheet stays.
+- [ ] Sound: a tick on the decision keys, two falling notes when an application starts to wait for you. None before your first click (browsers do not allow it); the speaker in the top bar turns it all off.
+
+### 5.2b Side panel
 
 Click a card: a panel slides in from the right with title, "company · location · source", tabs
 Overview · Timeline · Notes · Next step · Prep · Actions · (Review) · Assistant. `?job=<id>` is in the URL.
@@ -373,6 +401,10 @@ Turn on **Dry Run** first (§3.3) so nothing is sent.
 
 - [ ] Ready for review opens on the Review tab: field table (flagged first, "⚑ reason", required *), Source badge (you / answer bank / profile / AI), Confidence %, screenshots carousel (‹ Page N ›, click opens full size).
 - [ ] Click a value to edit; "Remember this answer" → Save → "Saved and remembered (global|company)" or "Saved for this application only". Enter saves, Esc cancels.
+- [ ] **Resume for this job** (with a resume on the Resume page and tailoring on) [LLM]: the copy is made while the application is prepared; the timeline says "Resume tailored for this job: N line(s) reworded, M claim(s) your resume does not make taken back by the fact check". The card says "Uploading the tailored copy", lists every reworded line under your original (struck through), and "What the fact check changed (N)" says what was put back or left out and why ("a number your resume does not have here: 40", "not in your resume: Kubernetes", "you do not list this skill", a job that is not yours, a job it left out put back).
+- [ ] Check the fact check with a job that asks for a tool you do not have: the copy never mentions it, employers / titles / dates / degrees are exactly yours, and no number appears that your resume does not state for that job.
+- [ ] **Preview** shows the copy in your design; **Download PDF** saves it; **Tailor again** [LLM][OWNER] makes a new one; **Use my standard resume** → "This job gets your standard resume", the card says "Uploading your resume file" and the application uploads your file; **Use the tailored copy** brings it back. Choosing a resume file in the dropdown below wins over the tailored copy ("chosen by you - uploaded instead of a tailored copy").
+- [ ] The form's resume upload is the tailored PDF, named `<Your_Name>_Resume.pdf`. Tailoring off, no Resume page resume, a job with almost no description, or the AI down → the application goes on with your resume file ("The resume could not be tailored (…) - your resume file is used").
 - [ ] Resume & cover letter: resume dropdown (variants from §3.4) → "Resume changed for this application"; Rewrite/Write one → "Cover letter rewritten" [LLM][OWNER]; Copy.
 - [ ] Approve → "Approved — dry run: the form is filled but not submitted" (dry run) or "Approved — submitting" (real). After a real submit the card moves to Submitted and "Applied" is stamped. In dry run it stays in Ready for review and the log ends with "Dry run complete — nothing was submitted".
 - [ ] Corrections in your own words → Correct & submit → "Submitting with your corrections".
@@ -393,7 +425,8 @@ Turn on **Dry Run** first (§3.3) so nothing is sent.
 
 ## 6. Insights
 
-- [ ] Heading "Insights", "N submitted application(s) so far. Rates appear once a group has M."
+- [ ] Heading "Insights", "N applications sent so far. A rate shows up once its group has M…". A group below that says "6 more needed before it has rates": never a number or a bar.
+- [ ] **Where they went**: job sites on the left, results on the right. Point at (or Tab to, or tap) a site or a result: everything else fades and the line above says it in words. **Show as a table** has the same numbers.
 - [ ] A strip of the overall numbers: Submitted, Reply / Interview / Offer rate, First response (median); "—" while there is not enough data.
 - [ ] **Outcomes by …** table with a Source / Title / Score band / Resume variant switch: one row per group with Sent, Reply / Interview / Offer bars (hover shows "n of N submitted") and First response. Below the minimum a row shows "⚠ Not enough data — n of the M applications needed…" instead of any number or bar.
 - [ ] Auto-skip calibration sits beside the table (below it on a narrow window); Pipeline analytics (funnel, by source, score distribution) underneath.
@@ -403,42 +436,31 @@ Turn on **Dry Run** first (§3.3) so nothing is sent.
 
 ---
 
-## 7. Runner (apply from your own computer) [BROWSER]
+## 7. The app's browser worker [BROWSER]
 
-**The easy way (Windows):** Settings → Applying → Where it runs → **Set up this computer**:
-- [ ] Get ApexRunner.exe: push the project to GitHub and tag a release (`git tag v1.0.0 && git push --tags`); the **Build ApexRunner.exe** workflow (Actions tab) builds it on Windows and attaches it to the release; paste `https://github.com/<you>/<repo>/releases/latest/download/ApexRunner.exe` into the link box → Save link → it becomes a **Download ApexRunner.exe** button. ("Run workflow" by hand gives the exe as a build artifact instead.) A bad link (http://, spaces) → 400.
-- [ ] Type a computer name → **Download sign-in file** → `apex-runner.json` (this site's address + a NEW token; the token appears in Runner tokens under that name and nowhere else).
-- [ ] Put both in one folder, double-click ApexRunner.exe (SmartScreen: More info → Run anyway). It prints "Signed in as <name> … you can delete apex-runner.json now", the pairing code for the extension, and the token row turns online. Without the file: "no sign-in file found" and what to do; the window waits for Enter. `python runner/app.py` does the same from a checkout (Mac/Linux).
+Applications are filled by a browser worker inside the app, on this computer. There is nothing
+to install, sign in or start: it starts with the app and opens a browser only when there is work.
 
-**By hand:**
-1. Settings → Applying → Where it runs → Runner tokens → Create token; copy it.
-2. Executor = runner (or auto).
-3. On the other machine (a checkout of this repo):
-   `python runner/runner.py --server http://<server>:8000 --token apxr_... [--profile-dir PATH]`
-
-- [ ] The runner prints that it is connected; the token row turns "online" within 15 s; `auto` executor now uses it.
-- [ ] It opens the browser picked in §3.4 (Where it runs), in an Apex profile of its own under `~/.apex_runner/profiles/<browser>` — your everyday windows stay as they are; log in to the job sites in that window once. The timeline shows "Opened Microsoft Edge on your computer (its Apex profile)". Pick a browser that is not installed there, or a default that is Firefox → "… is not installed on this computer - using Google Chrome" (your default, else the first installed, else the built-in Chromium). A browser that will not open → "… could not be opened (…) - using the built-in Chromium". `--profile-dir` still overrides the profile folder.
-- [ ] **The browser agent** (on by default: Settings → AI model → Browser agent, "Let the browser agent fill the forms"; needs `pip install -r requirements.txt` on the runner computer for browser-use, and a model with the vision badge) [LLM]: the timeline shows "The browser agent is filling the form (at most 40 steps)" and one "Agent step N: …" line per step. It opens the job, clicks through Apply / Next, fills every field and uploads the resume.
+- [ ] Start an application: the browser picked in §3.4 (Where it runs) opens in an Apex profile of its own (in the app's data folder, under `browser/profile/<browser>`) — your everyday windows stay as they are; log in to the job sites in that window once, or bring your logins (§3.5). The timeline shows "Opening the form in your browser", then "Opened Microsoft Edge on your computer (its Apex profile)". Pick a browser that is not installed, or a default that is Firefox → "… is not installed on this computer - using Google Chrome" (your default, else the first installed, else the built-in Chromium). A browser that will not open → "… could not be opened (…) - using the built-in Chromium".
+- [ ] **The browser agent** (on by default: Settings → AI model → Browser agent, "Let the browser agent fill the forms"; needs a model with the vision badge) [LLM]: the timeline shows "The browser agent is filling the form (at most 40 steps)" and one "Agent step N: …" line per step. It opens the job, clicks through Apply / Next, fills every field and uploads the resume.
 - [ ] It never sends: when it reaches the final "Submit application / Send / Apply" button the click is held, a red bar on the page says "Apex: "Submit application" is held for your review…", and the application lands in **Ready for review**. Fields it filled from your profile, your answers or the answer bank are normal; answers it wrote itself are flagged (yellow) — fix one and the fix goes into the answer bank.
-- [ ] Limits: it does not leave the job's site (other sites are refused); after 40 steps, or when the application reaches its AI budget, or when it cannot cope, the timeline says "The browser agent was not used - it gave up: …. Using the built-in form filler." and the old filler runs. A login or sign-up page → it stops ("Login wall…"), the window comes forward, and once you have logged in the pass runs again. It never types a password.
-- [ ] Approve in review → the submit pass: the agent fills the approved values again and presses the final button once (in practice mode it stops before it). Naukri jobs always use the built-in path (a click on Naukri's Apply is itself the application). With the agent switched off, or browser-use not installed on that computer, everything works as before.
-- [ ] **Kept tabs**: after the agent fills a form its tab stays open with a green bar ("Apex: this application is filled in. Approve it in Apex - or check it here and press Submit yourself."); the timeline says "Filled and waiting in a tab on <token label>: approve it here, or press Submit there yourself". The browser window stays open while any tab waits.
-- [ ] Approve in Apex (no changes): the runner presses that same Submit in that same tab ("Using the tab the form was filled in…", "Pressed Submit in the kept tab; the site took it") - no second fill. Change an answer in review first, then approve: the agent checks that tab over, fixes it, then submits. Practice mode: "Practice mode: Submit was NOT pressed".
-- [ ] Press Submit in the tab yourself: within ~10 s the application moves to **Submitted** ("You pressed Submit in the tab on <label>"); a submit you had also approved in Apex is cancelled, so it is never sent twice.
-- [ ] Close the tab yourself → "The tab on your computer was closed"; leave it 2 hours → it is closed ("…approving fills the form again"). With 3 tabs waiting the runner fills no more forms (it still submits approved ones) until one is dealt with.
+- [ ] Limits: it does not leave the job's site (other sites are refused); after 40 steps, or when the application reaches its AI budget, or when it cannot cope, the timeline says "The browser agent was not used - it gave up: …. Using the built-in form filler." and the built-in filler runs. A login or sign-up page → it stops ("Login wall…"), the window comes forward, and once you have logged in the pass runs again. It never types a password.
+- [ ] Approve in review → the submit pass: the agent fills the approved values again and presses the final button once (in practice mode it stops before it). Naukri jobs always use the built-in path (a click on Naukri's Apply is itself the application). With the agent switched off everything works with the built-in filler.
+- [ ] **Kept tabs**: after the agent fills a form its tab stays open with a green bar ("Apex: this application is filled in. Approve it in Apex - or check it here and press Submit yourself."); the timeline says "Filled and waiting in a tab on This computer: approve it here, or press Submit there yourself". The browser window stays open while any tab waits.
+- [ ] Approve in Apex (no changes): Apex presses that same Submit in that same tab ("Using the tab the form was filled in…", "Pressed Submit in the kept tab; the site took it") - no second fill. Change an answer in review first, then approve: the agent checks that tab over, fixes it, then submits. Practice mode: "Practice mode: Submit was NOT pressed".
+- [ ] Press Submit in the tab yourself: within ~10 s the application moves to **Submitted** ("You pressed Submit in the tab on This computer"); a submit you had also approved in Apex is cancelled, so it is never sent twice.
+- [ ] Close the tab yourself → "The tab on your computer was closed"; leave it 2 hours → it is closed ("…approving fills the form again"). With 3 tabs waiting no more forms are filled (approved ones are still submitted) until one is dealt with.
 - [ ] While the agent fills another application, the kept tabs are guarded again: nothing can press Submit in them until it is done.
-- [ ] Change the browser in Settings while the runner runs: its next poll (≤ 25 s) reports again (`POST /api/runner/hello`) and the next application uses the new one.
-- [ ] Start an application: the browser opens on the runner machine, events and screenshots flow back into the panel log/timeline, the result lands the job in Needs you / Ready for review exactly as a server run would.
-- [ ] Captcha / login on the runner: the window comes to the front and waits (up to 10 min, 3 times).
-- [ ] Wrong or revoked token → exit code 2 with `401 Invalid or revoked runner token`. No browser available → exit code 3.
-- [ ] Stop the runner mid-task (Ctrl+C): the task is re-queued and picked up when the runner returns (lease 120 s, 3 claims); after 30 min unclaimed the job goes to Failed (timeout). Stopping it during the final submit sends the job to Needs you with "Your runner went quiet while submitting…".
-- [ ] Plain http to a non-localhost server prints the "token travels unencrypted" warning.
+- [ ] Change the browser in Settings while it runs: within ~25 s the check reports again and the next application uses the new one.
+- [ ] Captcha / login: the window comes to the front and waits (up to 10 min, 3 times).
+- [ ] Close the app mid-application: the task waits and is picked up when the app opens again (lease 120 s, 3 claims); after 30 min unclaimed the job goes to Failed (timeout). Closing it during the final submit sends the job to Needs you with "Apex stopped while submitting…".
 
 ---
 
 ## 8. API spot-checks (curl)
 
-Sign in once and reuse the cookie:
+The engine answers only its own window, so run it for curl with the window check off:
+`APEX_DEV_BROWSER=1 python main.py` (PowerShell: `$env:APEX_DEV_BROWSER=1; python main.py`). Then sign in once and reuse the cookie:
 
 ```bash
 curl -c c.txt -H 'Content-Type: application/json' -d '{"email":"you@example.com","password":"…"}' http://127.0.0.1:8000/api/auth/login
@@ -454,7 +476,7 @@ curl -b c.txt -X POST -H 'Content-Type: application/json' -d '{"queue_paused":tr
 curl -b c.txt http://127.0.0.1:8000/api/settings/raw/openai_api_key   # 403
 ```
 
-- [ ] Every response above matches. `GET /api/settings` masks secrets; nothing in `logs/` contains a key, token or password (grep for `apxr_`, `sk-`, your SMTP password).
+- [ ] Every response above matches. `GET /api/settings` masks secrets; nothing in `logs/` contains a key, token or password (grep for `sk-`, your SMTP password).
 
 ---
 
@@ -464,10 +486,9 @@ Known, documented and accepted for a single-owner deployment — re-check they s
 
 - [ ] `/api/apply/status/{id}`, ghostwriter routes, profile, search prefs and resume upload are reachable by any signed-in account (not scoped to the owner) — only matters with `ALLOW_SIGNUP=true`.
 - [ ] `/api/apply/limits` and the daily cap count applications across all accounts.
-- [ ] Session cookie: HttpOnly, SameSite=Lax, Secure unless `COOKIE_SECURE=false`.
+- [ ] Session cookie: HttpOnly, SameSite=Lax (the engine is loopback-only, so it is not marked Secure). Window cookie `apex_desktop`: HttpOnly, SameSite=Strict, a new random value on every launch.
 - [ ] Login throttle (5 per account / 20 per IP per 15 min) and change-password counting toward it.
 - [ ] Custom provider base URL refuses link-local/metadata addresses (loopback and LAN are allowed for local model servers).
-- [ ] Runner uploads: PNG signature checked, 3 MB max, 20 per task, server-chosen file names.
 
 ---
 
@@ -475,4 +496,4 @@ Known, documented and accepted for a single-owner deployment — re-check they s
 
 - [ ] `python tests/run.py` still passes after your manual session, and your `data/` folder is unchanged by it.
 - [ ] `cd frontend && npm run build` still succeeds.
-- [ ] One Ctrl+C stops the server cleanly; `data/` contains no plaintext keys (`grep -r "apxr_\|sk-" data/` finds nothing readable; the DB values are Fernet blobs starting with `gAAAA`).
+- [ ] Closing the app window stops the engine cleanly (`--dev-ui`: one Ctrl+C); `data/` contains no plaintext keys (`grep -r "sk-" data/` finds nothing readable; the DB values are Fernet blobs starting with `gAAAA`).

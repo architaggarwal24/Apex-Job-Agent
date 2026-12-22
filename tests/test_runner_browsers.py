@@ -274,8 +274,8 @@ class HubTests(unittest.TestCase):
         self.values = {}
         read = lambda k, d="": self.values.get(k, d)
         self.hub = RunnerHub(1, self.path, settings_reader=read)
-        self.tok = RunnerTokenStore(1, self.path).create("laptop")
-        self.other = RunnerTokenStore(2, self.path).create("bob's")
+        self.tok = {"id": RunnerTokenStore(1, self.path).builtin_id()}
+        self.other = {"id": RunnerTokenStore(2, self.path).builtin_id()}
 
     def test_the_config_comes_from_the_settings(self):
         self.assertEqual(self.hub.browser_config(), {"choice": "default", "path": ""})
@@ -289,10 +289,9 @@ class HubTests(unittest.TestCase):
     def test_hello_stores_the_report_on_this_users_token_only(self):
         rep = {"os": "windows", "found": ["chrome"], "default": {"id": "chrome", "name": "Google Chrome", "drivable": True}, "custom": None}
         self.assertEqual(self.hub.hello(self.tok["id"], rep), {"browser": {"choice": "default", "path": ""}})
-        mine = RunnerTokenStore(1, self.path).list()
-        self.assertEqual(mine[0]["browsers"], rep)
-        self.hub.hello(self.other["id"], {**rep, "found": ["edge"]})             # not this user's token: nothing changes
-        self.assertIsNone(RunnerTokenStore(2, self.path).list()[0]["browsers"])
+        self.assertEqual(RunnerTokenStore(1, self.path).get(self.tok["id"])["browsers"], rep)
+        self.hub.hello(self.other["id"], {**rep, "found": ["edge"]})             # not this user's runner: nothing changes
+        self.assertIsNone(RunnerTokenStore(2, self.path).get(self.other["id"])["browsers"])
         with self.assertRaises(RunnerError):
             self.hub.hello(self.tok["id"], {"os": "beos"})
 
@@ -305,7 +304,7 @@ class HubTests(unittest.TestCase):
                       " revoked_at REAL NOT NULL DEFAULT 0)")
             c.execute("INSERT INTO runner_tokens (user_id, label, token_hash, created_at) VALUES (1, 'x', 'h', 1)")
             c.commit()
-        self.assertIsNone(RunnerTokenStore(1, old).list()[0]["browsers"])
+        self.assertIsNone(RunnerTokenStore(1, old).get(1)["browsers"])
 
 
 class FakeBackend(R.Backend):
@@ -438,8 +437,7 @@ class PickerWordsTests(unittest.TestCase):
     def test_the_options_are_the_servers(self):
         self.assertEqual(tuple(self.o["ids"]), bc.CHOICES)
 
-    def test_only_live_tokens_that_reported_count(self):
-        self.assertEqual(self.o["runners"], ["Desk", "Laptop"])
+    def test_before_any_report(self):
         self.assertEqual(self.o["none"], ["", "Any Chromium-based browser, by its program file", True])
 
     def test_where_each_is_installed(self):
@@ -449,7 +447,7 @@ class PickerWordsTests(unittest.TestCase):
         self.assertEqual(self.o["installed"], [True, False, True, True])
 
     def test_the_default_line_says_what_is_really_used(self):
-        self.assertEqual(self.o["def"], "Desk: Dia, Laptop: Firefox — can't be driven, so Google Chrome is used")
+        self.assertEqual(self.o["def"], "Desk: Dia, Laptop: Firefox can't be driven, so Google Chrome is used")
 
     def test_the_same_names_as_the_server(self):
         self.assertEqual(self.o["not"], ["Firefox", None, "Pale Moon"])
@@ -463,9 +461,9 @@ class PickerWordsTests(unittest.TestCase):
         self.assertIn("Firefox is not Chromium-based", v["ff"]["text"])
         self.assertEqual(v["unsaved"], "pending")
         self.assertEqual(v["unknown"], {"kind": "unknown", "text": "Laptop: Could not tell"})
-        self.assertEqual(v["ok"], {"kind": "ok", "text": "Desk: Chromium-based — ready"})
-        self.assertEqual(v["unseen"], "Your runner checks it within half a minute.")
-        self.assertEqual(v["norunner"], "Start the runner to check it.")
+        self.assertEqual(v["ok"], {"kind": "ok", "text": "Desk: Chromium-based, ready"})
+        self.assertEqual(v["unseen"], "Apex checks it within half a minute.")
+        self.assertEqual(v["norunner"], "Apex checks it once its browser worker has started.")
 
 
 class RealLaunchTests(unittest.TestCase):

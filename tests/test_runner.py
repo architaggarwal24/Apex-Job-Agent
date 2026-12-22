@@ -1,31 +1,23 @@
 # tests/test_runner.py
 """
-tests/test_runner.py — applications run on a RUNNER on your own computer.
+tests/test_runner.py — the browser work of applications as TASKS for the app's runner.
 
-  * runner tokens: created once, stored only as a SHA-256, scoped to one user,
-    revocable (and dead the moment it is), last_seen tracked;
-  * the bearer-token check (core/runner_auth.py) and the executor setting
-    (server | runner | auto, applier/executors.py);
-  * the Orchestrator leaves a pass for a runner instead of opening a browser, and
-    a runner's result continues the application exactly like a local pass;
+  * the built-in runner row: one per user, made once, older rows revoked;
+  * the Orchestrator leaves a pass as a task instead of opening a browser on its own
+    thread, and the runner's result continues the application exactly like before;
   * the hub (applier/runner_hub.py): claim as a long poll (<= 25 s, one task,
     the oldest, per user), events, screenshots (PNG, <= 3 MB, signature checked,
-    the name never the client's), result, resume download;
-  * leases: a runner that goes quiet gets its task re-queued, an apply/refill
-    task is failed after too many lost runners or too long in the queue, and a
-    SUBMIT that went quiet is never re-run (the runner may have clicked Submit);
-  * the queue worker leaves a job waiting for a runner alone;
-  * a token cannot reach any other endpoint: the exact public path set, and an
-    AST audit that only server/routes/runner.py consults a token, every route
-    there depends on require_runner, and the session code never reads the header.
+    the name never the client's), result, resume;
+  * leases: a runner that goes quiet (the app closed mid-pass) gets its task re-queued,
+    an apply/refill task is failed after too many lost runs or too long in the queue,
+    and a SUBMIT that went quiet is never re-run (Submit may have been clicked);
+  * the queue worker leaves a job waiting for the runner alone.
 
-The HTTP class at the end drives the real routes and skips without FastAPI.
 No browser, no network, no real LLM.
 
 Run from the project root:   python3 -m unittest discover -s tests -v
 """
 
-import ast
 import contextlib
 import hashlib
 import json
@@ -48,20 +40,17 @@ from cryptography.fernet import Fernet
 os.environ.setdefault("APP_ENCRYPTION_KEY", Fernet.generate_key().decode())
 
 from applier import executors, pack
-from applier.executors import RunnerExecutor, ServerExecutor
+from applier.executors import RunnerExecutor
 from applier.runner_hub import (MAX_PNG_BYTES, MAX_WAIT_SECONDS, Conflict, MissingField, NotFound, RunnerError,
                                 RunnerHub, TooLarge, TooMany, clean_event, clean_result, validate_png)
 from applier.session import ApplicationSession, State
 from core.config import cfg
-from core.runner_auth import authenticate_header, parse_bearer
 from db import runner_db
 from db.answer_bank_db import AnswerBank
 from db.jobs_db import JobsDB
 from db.kits_db import KitStore
 from db.resumes_db import ResumeStore
-from db.runner_db import (LEASE_SECONDS, MAX_ACTIVE_TOKENS, MAX_ATTEMPTS, QUEUE_TTL_SECONDS, SEEN_WINDOW_SECONDS,
-                          RunnerTaskStore, RunnerTokenStore, authenticate, hash_token)
-from server import static_shell
+from db.runner_db import LEASE_SECONDS, MAX_ATTEMPTS, QUEUE_TTL_SECONDS, RunnerTaskStore, RunnerTokenStore
 
 try:
     from fastapi.testclient import TestClient
@@ -149,10 +138,8 @@ class Base(unittest.TestCase):
         return RunnerTaskStore(uid, self.path)
 
     def make_token(self, uid=1, label="laptop"):
-        return self.tokens(uid).create(label, now=self.clock())
-
-    def auth(self, token):
-        return authenticate(token["token"], self.path, now=self.clock(), users=self.users)
+        """The user's built-in runner row (the app's own runner)."""
+        return {"id": self.tokens(uid).builtin_id(now=self.clock()), "label": label}
 
     def job(self, uid=1, stage="preparing", company="Acme", url=None):
         self.n += 1
@@ -179,135 +166,36 @@ class Base(unittest.TestCase):
 
 # ── runner tokens ─────────────────────────────────────────────────
 
-class TokenTests(Base):
-    def test_a_token_is_shown_once_and_never_listed(self):
-        t = self.make_token()
-        self.assertTrue(t["token"].startswith("apxr_"))
-        self.assertGreaterEqual(len(t["token"]), 40)
-        for listed in self.tokens().list():
-            self.assertNotIn("token", listed)
-            self.assertNotIn("token_hash", listed)
-            self.assertNotIn(t["token"], json.dumps(listed))
-        self.assertEqual(self.tokens().list()[0]["label"], "laptop")
 
-    def test_only_a_sha256_is_stored_never_the_token(self):
-        t = self.make_token()
-        import sqlite3
-        with contextlib.closing(sqlite3.connect(self.path)) as c:        # a bare `with connect()` never closes it (Windows then cannot delete the file)
-            rows = c.execute("SELECT * FROM runner_tokens").fetchall()
-            cols = [d[0] for d in c.execute("SELECT * FROM runner_tokens").description]
-        self.assertEqual(len(rows), 1)
-        self.assertEqual(dict(zip(cols, rows[0]))["token_hash"], hashlib.sha256(t["token"].encode()).hexdigest())
-        for value in rows[0]:
-            self.assertNotEqual(value, t["token"])
-            self.assertNotIn(t["token"], str(value))
-        for f in self.dir.iterdir():                                    # the db, its WAL, anything else on disk
-            if f.is_file():
-                self.assertNotIn(t["token"].encode(), f.read_bytes(), f.name)
+class BuiltinRunnerRowTests(Base):
+    def test_one_row_per_user_made_once_and_older_rows_are_revoked(self):
+        with self.tokens()._conn() as c:                 # a runner program's row from before the app had its own
+            c.execute("INSERT INTO runner_tokens (user_id, label, token_hash, created_at) VALUES (1, 'old laptop', 'x', 1)")
+        first = self.tokens().builtin_id(now=self.clock())
+        self.assertEqual(self.tokens().builtin_id(now=self.clock()), first)
+        self.assertNotEqual(self.tokens(2).builtin_id(now=self.clock()), first)
+        with self.tokens()._conn() as c:
+            old = c.execute("SELECT revoked_at FROM runner_tokens WHERE label='old laptop'").fetchone()[0]
+        self.assertGreater(old, 0)
+        self.assertTrue(self.tokens().is_live(first))
+        self.assertEqual(self.tokens().get(first)["label"], runner_db.BUILTIN_LABEL)
+        self.assertIsNone(self.tokens(2).get(first), "another user's row is not visible")
 
-    def test_hashing_is_deterministic_and_not_reversible_text(self):
-        self.assertEqual(hash_token("apxr_x"), hash_token("apxr_x"))
-        self.assertNotEqual(hash_token("apxr_x"), hash_token("apxr_y"))
-        self.assertRegex(hash_token("apxr_x"), r"^[0-9a-f]{64}$")
 
-    def test_tokens_are_unique_and_unguessable_looking(self):
-        seen = {self.make_token(label=f"t{i}")["token"] for i in range(5)}
-        self.assertEqual(len(seen), 5)
+class ExecutorTests(Base):
+    def test_a_pass_is_left_as_a_task_and_the_runner_is_asked_to_run(self):
+        from applier import local_runner
+        job = self.job()
+        orch = mock.Mock(job=job, jobs_db=self.db())
+        with mock.patch.object(local_runner, "ensure") as ensure:
+            out = RunnerExecutor().execute(orch, "apply", None, None, {})
+        self.assertTrue(out.deferred)
+        ensure.assert_called_once_with(1, self.path)
+        self.assertEqual(self.tasks().get(out.task_id)["kind"], "apply")
 
-    def test_a_good_token_authenticates_as_its_owner(self):
-        t = self.make_token(1)
-        self.assertEqual(self.auth(t), {"token_id": t["id"], "user_id": 1, "label": "laptop"})
-
-    def test_it_is_scoped_to_one_user(self):
-        a, b = self.make_token(1, "alice"), self.make_token(2, "bob")
-        self.assertEqual((self.auth(a)["user_id"], self.auth(b)["user_id"]), (1, 2))
-        self.assertEqual([x["id"] for x in self.tokens(1).list()], [a["id"]])
-        self.assertEqual([x["id"] for x in self.tokens(2).list()], [b["id"]])
-
-    def test_anything_that_is_not_a_live_token_is_refused(self):
-        t = self.make_token()
-        for bad in (None, "", 0, 5, b"apxr_x", [], "apxr_", "apxr_" + "x" * 40, "wrong_" + t["token"][5:],
-                    t["token"][:-1], t["token"] + "x", t["token"].upper(), " " + t["token"], "apxr_" + "a" * 500):
-            self.assertIsNone(authenticate(bad, self.path, now=self.clock(), users=self.users), repr(bad)[:40])
-
-    def test_input_that_cannot_be_a_token_is_never_even_hashed(self):
-        with mock.patch.object(runner_db, "hash_token", side_effect=AssertionError("hashed attacker input")):
-            for bad in ("x" * 10_000_000, "no_prefix_at_all", "apxr_" + "a" * 500, "", None, 5):
-                self.assertIsNone(authenticate(bad, self.path, now=self.clock(), users=self.users))
-
-    def test_the_hash_is_not_a_token(self):
-        t = self.make_token()
-        self.assertIsNone(authenticate(hash_token(t["token"]), self.path, now=self.clock(), users=self.users))
-
-    def test_last_seen_is_tracked(self):
-        t = self.make_token()
-        self.assertEqual(self.tokens().list()[0]["last_seen_at"], "")
-        self.clock.advance(500)
-        self.auth(t)
-        self.assertEqual(self.tokens().list()[0]["last_seen_at"], runner_db.iso(self.clock()))
-
-    def test_revoking_stops_it_at_once_and_records_when(self):
-        t = self.make_token()
-        self.assertIsNotNone(self.auth(t))
-        self.assertTrue(self.tokens().revoke(t["id"], now=self.clock()))
-        self.assertIsNone(self.auth(t))
-        listed = self.tokens().list()[0]
-        self.assertEqual((listed["active"], listed["revoked_at"] != ""), (False, True))
-
-    def test_a_revoked_token_is_not_marked_seen_again(self):
-        t = self.make_token()
-        self.tokens().revoke(t["id"], now=self.clock())
-        seen = self.tokens().list()[0]["last_seen_at"]
-        self.clock.advance(100)
-        self.auth(t)
-        self.assertEqual(self.tokens().list()[0]["last_seen_at"], seen)
-
-    def test_revoking_is_idempotent_and_only_for_your_own(self):
-        t = self.make_token(1)
-        self.assertTrue(self.tokens(1).revoke(t["id"]))
-        self.assertTrue(self.tokens(1).revoke(t["id"]))
-        other = self.make_token(1, "second")
-        self.assertFalse(self.tokens(2).revoke(other["id"]), "Bob cannot revoke Alice's token")
-        self.assertFalse(self.tokens(1).revoke(99999))
-        self.assertIsNotNone(self.auth(other), "and it still works")
-
-    def test_a_token_of_a_deactivated_account_is_dead(self):
-        t = self.make_token(2)
-        self.users.active.discard(2)
-        self.assertIsNone(self.auth(t))
-        self.users.active.add(2)
-        self.assertIsNotNone(self.auth(t))
-
-    def test_label_rules_and_the_limit_of_live_tokens(self):
-        for bad in (None, "", "   ", 5, "x" * 61):
-            with self.assertRaises(ValueError):
-                self.tokens().create(bad)
-        self.assertEqual(self.tokens().create("  my   laptop ")["label"], "my laptop")
-        for i in range(MAX_ACTIVE_TOKENS - 1):
-            self.make_token(label=f"t{i}")
-        with self.assertRaises(ValueError):
-            self.make_token(label="one too many")
-        self.tokens().revoke(self.tokens().list()[0]["id"])
-        self.make_token(label="fits again")                               # a revoked one frees a place
-        self.make_token(2, "bob is separate")
-
-    def test_seen_recently_for_the_auto_executor(self):
-        t = self.make_token()
-        self.assertFalse(self.tokens().seen_recently(self.clock()))
-        self.auth(t)
-        self.assertTrue(self.tokens().seen_recently(self.clock()))
-        self.assertTrue(self.tokens().seen_recently(self.clock() + SEEN_WINDOW_SECONDS))
-        self.assertFalse(self.tokens().seen_recently(self.clock() + SEEN_WINDOW_SECONDS + 1))
-        self.assertFalse(self.tokens(2).seen_recently(self.clock()), "another user's runner is not yours")
-        self.tokens().revoke(t["id"])
-        self.assertFalse(self.tokens().seen_recently(self.clock()), "a revoked token does not count")
-
-    def test_a_store_needs_a_user_id(self):
-        for bad in (None, "1", True):
-            with self.assertRaises(ValueError):
-                RunnerTokenStore(bad, self.path)
-            with self.assertRaises(ValueError):
-                RunnerTaskStore(bad, self.path)
+    def test_the_runner_stays_off_until_the_app_turns_it_on(self):
+        from applier import local_runner
+        self.assertFalse(local_runner.ensure(1, self.path), "no browser thread from a test or a command-line tool")
 
 
 class TaskStoreTests(Base):
@@ -377,192 +265,13 @@ class TaskStoreTests(Base):
             self.tasks().enqueue("j", "format-disk", {})
 
 
-class BearerTests(Base):
-    def test_only_a_well_formed_bearer_header_yields_a_token(self):
-        self.assertEqual(parse_bearer("Bearer apxr_abc"), "apxr_abc")
-        self.assertEqual(parse_bearer("bearer apxr_abc"), "apxr_abc")
-        self.assertEqual(parse_bearer("BEARER apxr_abc"), "apxr_abc")
-        for bad in (None, "", "Bearer", "Bearer ", "apxr_abc", "Basic YWxpY2U6cGFzcw==", "Token apxr_abc",
-                    "Bearer a b", "Bearer  apxr_abc", " Bearer apxr_abc", "Bearerapxr_abc", 5, b"Bearer x"):
-            self.assertIsNone(parse_bearer(bad), repr(bad))
-
-    def test_the_header_authenticates_a_live_token_only(self):
-        t = self.make_token()
-        kw = dict(now=self.clock(), users=self.users)
-        auth = authenticate_header(f"Bearer {t['token']}", self.path, **kw)
-        self.assertEqual((auth.token_id, auth.user_id, auth.label), (t["id"], 1, "laptop"))
-        self.assertIsNone(authenticate_header(t["token"], self.path, **kw), "the bare token is not a header")
-        self.assertIsNone(authenticate_header(f"Basic {t['token']}", self.path, **kw))
-        self.assertIsNone(authenticate_header(None, self.path, **kw))
-        self.tokens().revoke(t["id"])
-        self.assertIsNone(authenticate_header(f"Bearer {t['token']}", self.path, **kw))
-
 
 # ── the executor setting ──────────────────────────────────────────
-
-class ExecutorChoiceTests(Base):
-    def choose(self, setting=None, uid=1, **values):
-        s = Settings(**({"executor": setting} if setting is not None else {}), **values)
-        return executors.choose(s, uid, self.path, now=self.clock()).name
-
-    def test_it_defaults_to_the_server(self):
-        self.assertEqual(self.choose(), "server")
-        self.assertEqual(self.choose(""), "server")
-
-    def test_server_and_runner_are_what_they_say(self):
-        self.assertEqual(self.choose("server"), "server")
-        self.assertEqual(self.choose("runner"), "runner")
-        self.assertEqual(self.choose("  RUNNER "), "runner")
-
-    def test_a_server_setting_ignores_a_connected_runner(self):
-        t = self.make_token()
-        self.auth(t)
-        self.assertEqual(self.choose("server"), "server")
-
-    def test_auto_is_the_runner_only_if_one_was_seen_recently(self):
-        self.assertEqual(self.choose("auto"), "server")
-        t = self.make_token()
-        self.assertEqual(self.choose("auto"), "server", "a token that has never connected is not a runner")
-        self.auth(t)
-        self.assertEqual(self.choose("auto"), "runner")
-        self.clock.advance(SEEN_WINDOW_SECONDS + 1)
-        self.assertEqual(self.choose("auto"), "server", "it went quiet")
-
-    def test_auto_does_not_count_a_revoked_or_another_users_runner(self):
-        t = self.make_token(1)
-        self.auth(t)
-        self.assertEqual(self.choose("auto", uid=2), "server")
-        self.tokens(1).revoke(t["id"])
-        self.assertEqual(self.choose("auto", uid=1), "server")
-
-    def test_an_unknown_or_unreadable_setting_is_the_server(self):
-        self.assertEqual(self.choose("sometimes"), "server")
-        class Broken:
-            def read(self, *a): raise RuntimeError("db gone")
-        self.assertEqual(executors.choose(Broken(), 1, self.path).name, "server")
-
-    def test_clean_mode(self):
-        self.assertEqual(executors.clean_mode(" Auto "), "auto")
-        for bad in ("", "manual", None, 1, True):
-            with self.assertRaises(ValueError):
-                executors.clean_mode(bad)
-
-    def test_the_seeded_default_is_server(self):
-        from db.settings_db import SettingsDB
-        self.assertEqual(SettingsDB(path=self.dir / "settings.db").read("executor"), "server")
-
-    def test_the_two_executors_are_what_the_interface_says(self):
-        self.assertEqual((ServerExecutor().name, RunnerExecutor().name), ("server", "runner"))
-        self.assertTrue(issubclass(ServerExecutor, executors.Executor) and issubclass(RunnerExecutor, executors.Executor))
 
 
 # ── the exact public paths and the audit that a token reaches nothing else ──
 
-def route_table(module_path: Path) -> list[tuple[str, str, ast.AST]]:
-    """(method, path, function node) for every @router.<verb>("...") in a route module."""
-    tree = ast.parse(module_path.read_text(encoding="utf-8"))
-    out = []
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            for dec in node.decorator_list:
-                if (isinstance(dec, ast.Call) and isinstance(dec.func, ast.Attribute)
-                        and isinstance(dec.func.value, ast.Name) and dec.func.value.id == "router"
-                        and dec.func.attr in ("get", "post", "put", "delete", "patch") and dec.args
-                        and isinstance(dec.args[0], ast.Constant)):
-                    out.append((dec.func.attr.upper(), dec.args[0].value, node))
-    return out
 
-
-class TokenCannotReachOtherEndpointsTests(unittest.TestCase):
-    TASK = "a" * 32
-    RUNNER_ROUTES = {("POST", "/api/runner/claim"), ("POST", "/api/runner/hello"), ("POST", "/api/runner/llm/chat/completions"), ("POST", "/api/runner/tab"), ("POST", "/api/runner/{task_id}/events"),
-                     ("POST", "/api/runner/{task_id}/screenshot"), ("POST", "/api/runner/{task_id}/result"),
-                     ("GET", "/api/runner/{task_id}/resume")}
-
-    def test_exactly_the_runner_paths_are_let_past_the_session_gate(self):
-        public = [f"/api/runner/claim", "/api/runner/hello", "/api/runner/llm/chat/completions", "/api/runner/tab", *(f"/api/runner/{self.TASK}/{leaf}" for leaf in ("events", "screenshot", "result", "resume"))]
-        for p in public:
-            self.assertTrue(static_shell.is_public_path(p, None), p)
-
-    def test_nothing_else_near_them_is_public(self):
-        for p in ("/api/runner", "/api/runner/", "/api/runner/claim/", "/api/runner/claim/x", "/api/runner//claim",
-                  "/api/runner/../settings", "/api/runner/%2e%2e/settings", f"/api/runner/{self.TASK}",
-                  f"/api/runner/{self.TASK}/", f"/api/runner/{self.TASK}/other", f"/api/runner/{self.TASK}/events/x",
-                  f"/api/runner/{self.TASK[:-1]}/events", f"/api/runner/{self.TASK}0/events",
-                  f"/api/runner/{self.TASK.upper()}/events", "/api/runner/not-a-task-id/events", "/api/runners/claim",
-                  "/api/runner/claim?x=1", "/api/runnerclaim", "/api/runner/hello/", "/api/runner/hello/x", "/api/runner/helloo",
-                  "/api/runner/llm", "/api/runner/llm/", "/api/runner/llm/models", "/api/runner/llm/chat/completions/",
-                  "/api/runner/llm/v1/chat/completions", "/api/runner/tab/", "/api/runner/tabs", "/api/runner/tab/x", "/api/runner/tokens", "/api/runner/tokens/1", "/api/runner/revoke",
-                  "/api/settings/runner-tokens", "/api/settings/runner-tokens/1",
-                  "/api/settings", "/api/applications/x/pack", "/api/queue/status", "/api/apply/start", "/api/jobs"):
-            self.assertFalse(static_shell.is_public_path(p, None), p)
-
-    def test_the_token_management_routes_are_behind_the_session_gate(self):
-        for p in ("/api/settings/runner-tokens", "/api/settings/runner-tokens/5"):
-            self.assertFalse(static_shell.is_runner_path(p))
-            self.assertFalse(static_shell.is_public_path(p, None))
-
-    def test_the_runner_module_has_exactly_the_documented_routes(self):
-        table = {(m, p) for m, p, _ in route_table(ROOT / "server" / "routes" / "runner.py")}
-        self.assertEqual(table, self.RUNNER_ROUTES)
-
-    def test_every_runner_route_depends_on_require_runner_and_nothing_else_authenticates_it(self):
-        for method, path, fn in route_table(ROOT / "server" / "routes" / "runner.py"):
-            defaults = fn.args.defaults + fn.args.kw_defaults
-            deps = [d for d in defaults if isinstance(d, ast.Call) and getattr(d.func, "id", "") == "Depends"]
-            self.assertTrue(any(isinstance(d.args[0], ast.Name) and d.args[0].id == "require_runner" for d in deps),
-                            f"{method} {path} must Depends(require_runner)")
-            for d in deps:
-                self.assertEqual(d.args[0].id, "require_runner", f"{method} {path} must use no other dependency")
-
-    def test_every_runner_route_path_matches_the_public_path_pattern_and_vice_versa(self):
-        for method, path, _ in route_table(ROOT / "server" / "routes" / "runner.py"):
-            self.assertTrue(static_shell.is_public_path(path.replace("{task_id}", self.TASK), None), path)
-
-    def test_no_other_route_module_touches_a_runner_token(self):
-        for f in sorted((ROOT / "server" / "routes").glob("*.py")):
-            if f.name == "runner.py":
-                continue
-            src = f.read_text(encoding="utf-8")
-            if f.name == "runner_tokens.py":
-                self.assertNotIn("require_runner", src)
-                self.assertNotIn("authenticate_header", src)
-                continue
-            for needle in ("require_runner", "authenticate_header", "runner_auth", "runner_db.authenticate"):
-                self.assertNotIn(needle, src, f"{f.name} must not authenticate runner tokens")
-
-    def test_the_session_code_never_reads_the_authorization_header(self):
-        for rel in ("core/auth.py", "server/static_shell.py", "server/app.py", "server/websocket.py"):
-            tree = ast.parse((ROOT / rel).read_text(encoding="utf-8"))
-            for node in ast.walk(tree):
-                if isinstance(node, ast.Constant) and isinstance(node.value, str) and len(node.value) < 60:
-                    self.assertNotIn("authorization", node.value.lower(), rel)
-                    self.assertNotEqual(node.value.lower(), "bearer", rel)
-
-    def test_no_non_runner_route_path_could_match_a_runner_path(self):
-        for f in sorted((ROOT / "server" / "routes").glob("*.py")):
-            if f.name == "runner.py":
-                continue
-            for method, path, _ in route_table(f):
-                self.assertFalse(path.startswith("/api/runner/"), f"{f.name}: {path}")
-                self.assertFalse(static_shell.is_runner_path(re.sub(r"\{[^}]+\}", self.TASK, path)), f"{f.name}: {path}")
-
-    def test_the_runner_routes_are_registered_and_the_owner_ones_are_owner_only(self):
-        tree = ast.parse((ROOT / "server" / "app.py").read_text(encoding="utf-8"))
-        included = {el.id for node in ast.walk(tree) if isinstance(node, ast.For) and isinstance(node.iter, ast.List)
-                    for el in node.iter.elts if isinstance(el, ast.Name)}
-        self.assertIn("runner_router", included, "the runner routes must be in the list of routers the app includes")
-        self.assertIn("runner_tokens_router", included)
-        for method, path, fn in route_table(ROOT / "server" / "routes" / "runner_tokens.py"):
-            self.assertTrue(path.startswith("/api/settings/runner-tokens"), path)
-            defaults = [d for d in fn.args.defaults if isinstance(d, ast.Call)]
-            self.assertTrue(any(d.args and isinstance(d.args[0], ast.Name) and d.args[0].id == "require_owner" for d in defaults),
-                            f"{method} {path} must be owner-only")
-
-    def test_the_runner_auth_module_reads_no_cookie_and_no_query_string(self):
-        tree = ast.parse((ROOT / "core" / "runner_auth.py").read_text(encoding="utf-8"))
-        attrs = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
-        self.assertFalse(attrs & {"cookies", "query_params", "session", "get_cookie"}, attrs)
 
 
 # ── the hub ───────────────────────────────────────────────────────
@@ -866,21 +575,11 @@ class ClaimTests(HubBase):
         self.assertEqual(seen[0].status, 429)
         self.assertIsNone(self.claim(self.token, wait=0), "and the token is not left locked out afterwards")
 
-    def test_another_token_may_poll_at_the_same_time(self):
-        other = self.make_token(1, "second")
-        ok = []
-        self.hooks.append(lambda n: ok.append(self.hub().claim(other["id"], 0)) if n == 1 else None)
-        self.claim(self.token, wait=2)
-        self.assertEqual(ok, [None])
-
     def test_a_waiting_runner_keeps_its_token_marked_as_seen(self):
         t0 = self.clock()
         self.claim(self.token, wait=25)
         self.assertGreaterEqual(self.raw_token_row(self.token["id"])["last_seen_at"], t0 + 20)
 
-    def test_a_poll_by_a_revoked_token_cannot_be_authenticated_in_the_first_place(self):
-        self.tokens().revoke(self.token["id"])
-        self.assertIsNone(self.auth(self.token))
 
 
 class EventTests(HubBase):
@@ -957,17 +656,6 @@ class EventTests(HubBase):
             self.send([self.step()] * 50)
         with self.assertRaises(TooMany):
             self.send([self.step()])
-
-    def test_a_task_you_do_not_hold_is_a_conflict_and_another_users_is_not_found(self):
-        other = self.make_token(1, "other laptop")
-        with self.assertRaises(Conflict):
-            self.send([self.step()], token=other)
-        with self.assertRaises(NotFound):
-            self.send([self.step()], tid="0" * 32)
-        bob = self.make_token(2, "bob")
-        with self.assertRaises(NotFound) as cm:
-            self.send([self.step()], token=bob, uid=2)
-        self.assertEqual(cm.exception.status, 404, "indistinguishable from a task that does not exist")
 
     def test_events_after_the_task_was_requeued_are_refused(self):
         self.clock.advance(LEASE_SECONDS + 1)
@@ -1076,15 +764,6 @@ class ScreenshotTests(HubBase):
         self.shoot(make_png())
         self.assertEqual(self.tasks().get(self.tid)["lease_until"], self.clock() + LEASE_SECONDS)
 
-    def test_you_can_only_upload_to_a_task_you_hold(self):
-        other = self.make_token(1, "other")
-        with self.assertRaises(Conflict):
-            self.shoot(make_png(), token=other)
-        with self.assertRaises(NotFound):
-            self.shoot(make_png(), tid="f" * 32)
-        bob = self.make_token(2, "bob")
-        with self.assertRaises(NotFound):
-            self.shoot(make_png(), token=bob, uid=2)
 
 
 class ResultTests(HubBase):
@@ -1173,16 +852,6 @@ class ResultTests(HubBase):
             self.report(tid)
         self.assertEqual(self.stage(job), "ready_for_review", "and the second report changed nothing")
 
-    def test_only_the_runner_holding_the_task_may_report(self):
-        job, tid = self.run_task()
-        other = self.make_token(1, "other")
-        with self.assertRaises(Conflict):
-            self.hub().result(other["id"], tid, {"success": True})
-        bob = self.make_token(2, "bob")
-        with self.assertRaises(NotFound):
-            self.hub(2).result(bob["id"], tid, {"success": True})
-        self.assertEqual((self.stage(job), self.tasks().get(tid)["status"]), ("preparing", "claimed"))
-
     def test_an_invalid_report_is_refused_and_leaves_the_task_claimed(self):
         job, tid = self.run_task()
         bad = [None, [], "ok", {}, {"success": "yes"}, {"success": 1}, {"success": True, "error": 5},
@@ -1265,16 +934,6 @@ class ResumeDownloadTests(HubBase):
         self.hub().resume(self.token["id"], self.tid)
         self.assertEqual(self.tasks().get(self.tid)["lease_until"], self.clock() + LEASE_SECONDS)
 
-    def test_only_the_holder_of_the_task_can_download(self):
-        other = self.make_token(1, "other")
-        with self.assertRaises(Conflict):
-            self.hub().resume(other["id"], self.tid)
-        with self.assertRaises(NotFound):
-            self.hub().resume(self.token["id"], "e" * 32)
-        bob = self.make_token(2, "bob")
-        with self.assertRaises(NotFound):
-            self.hub(2).resume(bob["id"], self.tid)
-
     def test_not_after_the_task_is_over(self):
         self.hub().result(self.token["id"], self.tid, {"success": True})
         with self.assertRaises(Conflict):
@@ -1320,19 +979,6 @@ class LeaseTests(HubBase):
         again = self.claim(self.other)
         self.assertEqual((again["application"]["job_id"], again["attempt"]), (job["job_id"], 2))
 
-    def test_the_first_runner_coming_back_late_is_told_the_task_is_gone(self):
-        job = self.job()
-        tid = self.queue(job)["id"]
-        self.claim(self.token)
-        self.lapse()
-        self.claim(self.other)
-        for call in (lambda: self.hub().events(self.token["id"], tid, []),
-                     lambda: self.hub().screenshot(self.token["id"], tid, make_png()),
-                     lambda: self.hub().result(self.token["id"], tid, {"success": True}),
-                     lambda: self.hub().resume(self.token["id"], tid)):
-            with self.assertRaises(Conflict):
-                call()
-
     def test_activity_keeps_the_lease_alive(self):
         job = self.job()
         tid = self.queue(job)["id"]
@@ -1347,15 +993,6 @@ class LeaseTests(HubBase):
         self.queue(self.job())
         self.claim(self.token)
         self.assertEqual(self.lapse(LEASE_SECONDS), [], "exactly at the deadline it is still alive")
-
-    def test_a_revoked_runner_that_goes_quiet_loses_its_task_like_any_other(self):
-        job = self.job()
-        self.queue(job)
-        self.claim(self.token)
-        self.tokens().revoke(self.token["id"], now=self.clock())
-        (action,) = self.lapse()
-        self.assertEqual(action["action"], "requeued")
-        self.assertIsNotNone(self.claim(self.other))
 
     def test_after_three_lost_runners_the_application_fails_as_a_timeout(self):
         job = self.job()
@@ -1496,7 +1133,7 @@ class RunnerModeTests(HubBase):
 
     def setUp(self):
         super().setUp()
-        self.settings = Settings(executor="runner", quality_first="false", daily_apply_limit=0, min_delay_between_applies=0)
+        self.settings = Settings(quality_first="false", daily_apply_limit=0, min_delay_between_applies=0)
         for p in (mock.patch("core.llm.chat", return_value="One. Two. Three."),
                   mock.patch("core.llm.chat_json", return_value={"variant_id": 0})):
             p.start()
@@ -1506,7 +1143,6 @@ class RunnerModeTests(HubBase):
 
     def orch(self, job=None):
         o = self.orch_factory(job or self.job_)
-        o._open_browser = lambda pw: Ctx()
         return o
 
     def open_tasks(self):
@@ -1574,7 +1210,7 @@ class RunnerModeTests(HubBase):
 
     def test_a_dry_run_is_passed_to_the_runner(self):
         self.job_ = self.job(stage="ready_for_review", url="https://boards.greenhouse.io/acme/jobs/778")
-        self.settings = Settings(executor="runner", dry_run="true", quality_first="false")
+        self.settings = Settings(dry_run="true", quality_first="false")
         self.orch(self.job_).submit()
         self.assertEqual(self.claim(self.token)["application"]["params"]["dry_run"], True)
 
@@ -1591,31 +1227,6 @@ class RunnerModeTests(HubBase):
         self.hub().result(self.token["id"], tid, {"success": False, "error": "Login wall — page requires authentication"})
         self.assertEqual((self.stage(self.job_), self.db().get_by_id(self.job_["job_id"])["blocked_reason"]),
                          ("needs_you", "login_required"))
-
-    def test_the_server_executor_is_still_the_default_and_opens_the_browser_here(self):
-        self.settings = Settings(quality_first="false", daily_apply_limit=0)          # no executor setting at all
-        job = self.job(url="https://boards.greenhouse.io/acme/jobs/900")
-        o = self.orch(job)
-        with mock.patch("playwright.sync_api.sync_playwright", lambda: WorkingBrowser(self.browser)), \
-             mock.patch("applier.adapters.runner.run_application", return_value={
-                 "success": True, "screenshots": [], "missing_fields": [], "error": "", "review": {"fields": [], "url": "u"}}):
-            o.run_iter1()
-        self.assertEqual(self.browser, ["sync_playwright"])
-        self.assertEqual(self.stage(job), "ready_for_review")
-        self.assertEqual(self.tasks().list(), [], "and no task was left for anyone")
-
-    def test_auto_uses_a_runner_only_while_one_is_connected(self):
-        self.settings = Settings(executor="auto", quality_first="false", daily_apply_limit=0)
-        lonely = self.job(url="https://boards.greenhouse.io/acme/jobs/901")
-        self.orch(lonely).run_iter1()
-        self.assertEqual(self.browser, ["sync_playwright"], "no runner seen: the server tried to open its browser")
-        self.assertEqual(self.tasks().list(), [])
-        self.browser.clear()
-        runner_job = self.job(url="https://boards.greenhouse.io/acme/jobs/902")
-        authenticate(self.token["token"], self.path, now=time.time(), users=self.users)           # the runner connects
-        self.orch(runner_job).run_iter1()
-        self.assertEqual(self.browser, [])
-        self.assertEqual([t["job_id"] for t in self.tasks().list()], [runner_job["job_id"]])
 
     def test_assist_mode_wins_over_the_runner(self):
         job = self.job(url="https://www.linkedin.com/jobs/view/3700000001")
@@ -1637,7 +1248,7 @@ class RunnerModeTests(HubBase):
 class WorkerTests(HubBase):
     def setUp(self):
         super().setUp()
-        self.settings = Settings(executor="runner", quality_first="false", daily_apply_limit=0, min_delay_between_applies=0)
+        self.settings = Settings(quality_first="false", daily_apply_limit=0, min_delay_between_applies=0)
         for p in (mock.patch("core.llm.chat", return_value="One. Two. Three."),
                   mock.patch("core.llm.chat_json", return_value={"variant_id": 0})):
             p.start()
@@ -1692,248 +1303,6 @@ class WorkerTests(HubBase):
 
 
 # ── over HTTP ─────────────────────────────────────────────────────
-
-@unittest.skipUnless(HAVE_FASTAPI, "fastapi + httpx not installed")
-class RunnerHttpTests(unittest.TestCase):
-    def setUp(self):
-        import core.auth as auth
-        from db.settings_db import SettingsDB
-        from db.users_db import UsersDB
-
-        self.tmp = tempfile.TemporaryDirectory()
-        tmp = Path(self.tmp.name)
-        self._saved_settings = SettingsDB._instance
-        SettingsDB._instance = SettingsDB(path=tmp / "settings.db")
-        self._saved = (cfg.JOBS_DB_PATH, cfg.PROFILE_DB_PATH, cfg.SESSIONS_DIR, cfg.SCREENSHOTS_DIR, cfg.DATA_DIR,
-                       cfg.APP_SECRET_KEY, cfg.COOKIE_SECURE, cfg.ALLOW_SIGNUP, UsersDB._instance, auth._serializer)
-        cfg.JOBS_DB_PATH, cfg.PROFILE_DB_PATH, cfg.DATA_DIR = tmp / "jobs.db", tmp / "profile.db", tmp
-        cfg.SESSIONS_DIR, cfg.SCREENSHOTS_DIR = tmp / "sessions", tmp / "screenshots"
-        cfg.SESSIONS_DIR.mkdir()
-        cfg.APP_SECRET_KEY, cfg.COOKIE_SECURE, cfg.ALLOW_SIGNUP = "test-signing-secret-" + "x" * 40, False, False
-        UsersDB._instance = UsersDB(path=tmp / "users.db")
-        auth._serializer = None
-        self._dev = os.environ.pop("APEX_DEV_UI_ORIGIN", None)
-        from server.app import create_app
-        self.app = create_app(ui_dir=tmp / "no-build")
-        self.client = TestClient(self.app, follow_redirects=False)           # alice = owner
-        self.client.post("/api/auth/signup", json={"email": "alice@example.com", "password": "correct-horse-battery"})
-        cfg.ALLOW_SIGNUP = True
-        self.bob = TestClient(self.app, follow_redirects=False)
-        self.bob.post("/api/auth/signup", json={"email": "bob@example.com", "password": "correct-horse-battery"})
-        self.runner = TestClient(self.app, follow_redirects=False)           # no cookies: only a token
-        self.token = self.client.post("/api/settings/runner-tokens", json={"label": "laptop"}).json()["token"]
-        self.hdr = {"Authorization": f"Bearer {self.token}"}
-        self.jobs = JobsDB(user_id=1)
-
-    def tearDown(self):
-        import core.auth as auth
-        from db.settings_db import SettingsDB
-        from db.users_db import UsersDB
-        SettingsDB._instance = self._saved_settings
-        (cfg.JOBS_DB_PATH, cfg.PROFILE_DB_PATH, cfg.SESSIONS_DIR, cfg.SCREENSHOTS_DIR, cfg.DATA_DIR, cfg.APP_SECRET_KEY,
-         cfg.COOKIE_SECURE, cfg.ALLOW_SIGNUP, UsersDB._instance, auth._serializer) = self._saved
-        if self._dev is not None:
-            os.environ["APEX_DEV_UI_ORIGIN"] = self._dev
-        self.tmp.cleanup()
-
-    def queued_task(self):
-        jid = self.jobs.add({"url": "https://boards.greenhouse.io/acme/jobs/1", "title": "Dev", "company": "Acme",
-                             "source": "linkedin", "description": "Python."})
-        self.jobs.transition(jid, "preparing")
-        task, _ = RunnerHub(1).enqueue(self.jobs.get_by_id(jid), "apply", {})
-        return jid, task["id"]
-
-    def test_token_management_is_owner_only_and_shows_the_token_once(self):
-        listed = self.client.get("/api/settings/runner-tokens").json()["tokens"]
-        self.assertEqual([t["label"] for t in listed], ["laptop"])
-        self.assertNotIn(self.token, json.dumps(listed))
-        for t in listed:
-            self.assertNotIn("token", t)
-            self.assertNotIn("token_hash", t)
-        self.assertEqual(self.bob.get("/api/settings/runner-tokens").status_code, 403)
-        self.assertEqual(self.bob.post("/api/settings/runner-tokens", json={"label": "x"}).status_code, 403)
-        self.assertEqual(self.runner.get("/api/settings/runner-tokens", headers=self.hdr).status_code, 401, "a runner cannot manage tokens")
-        self.assertEqual(self.client.post("/api/settings/runner-tokens", json={"label": ""}).status_code, 400)
-
-    def test_revoking_stops_the_token_immediately(self):
-        self.assertEqual(self.runner.post("/api/runner/claim", json={"wait": 0}, headers=self.hdr).status_code, 200)
-        tid = self.client.get("/api/settings/runner-tokens").json()["tokens"][0]["id"]
-        self.assertEqual(self.client.delete(f"/api/settings/runner-tokens/{tid}").status_code, 200)
-        self.assertEqual(self.runner.post("/api/runner/claim", json={"wait": 0}, headers=self.hdr).status_code, 401)
-        self.assertEqual(self.client.delete("/api/settings/runner-tokens/9999").status_code, 404)
-
-    def test_every_runner_endpoint_wants_a_valid_token(self):
-        tid = "a" * 32
-        calls = (("post", "/api/runner/claim", {"json": {}}), ("post", "/api/runner/hello", {"json": {"report": {"os": "linux"}}}),
-                 ("post", "/api/runner/llm/chat/completions", {"json": {"messages": []}}),
-                 ("post", "/api/runner/tab", {"json": {"job_id": "x", "event": "kept"}}),
-                 ("post", f"/api/runner/{tid}/events", {"json": {"events": []}}),
-                 ("post", f"/api/runner/{tid}/screenshot", {"files": {"file": ("x.png", make_png(), "image/png")}}),
-                 ("post", f"/api/runner/{tid}/result", {"json": {"success": True}}), ("get", f"/api/runner/{tid}/resume", {}))
-        for method, url, kw in calls:
-            for headers in ({}, {"Authorization": "Bearer apxr_not-a-real-token"}, {"Authorization": f"Basic {self.token}"},
-                            {"Authorization": self.token}):
-                r = getattr(self.runner, method)(url, headers=headers, **kw)
-                self.assertEqual(r.status_code, 401, f"{method} {url} {headers}")
-            self.assertEqual(getattr(self.client, method)(url, **kw).status_code, 401, f"a SESSION is not a runner token: {url}")
-
-    def test_a_runner_token_cannot_reach_any_other_endpoint(self):
-        reached = []
-        for route in self.app.routes:
-            path, methods = getattr(route, "path", ""), getattr(route, "methods", None) or set()
-            if not path.startswith("/api/") or path.startswith("/api/runner/") or "{" in path:
-                continue
-            for method in methods & {"GET", "POST", "PUT", "DELETE", "PATCH"}:
-                r = self.runner.request(method, path, headers=self.hdr, json={} if method != "GET" else None)
-                if r.status_code not in (401, 404, 405):
-                    reached.append((method, path, r.status_code))
-        self.assertEqual(reached, [], "a runner token got through to endpoints that want a session")
-
-    def test_nor_the_parameterised_ones(self):
-        for method, path in (("get", "/api/applications/x/pack"), ("post", "/api/applications/x/mark-applied"),
-                             ("get", "/api/kits/x"), ("put", "/api/resumes/1/default"), ("delete", "/api/resumes/1"),
-                             ("delete", "/api/settings/runner-tokens/1"), ("get", "/api/automation/ledger")):
-            self.assertEqual(getattr(self.runner, method)(path, headers=self.hdr).status_code, 401, path)
-
-    def test_the_full_cycle(self):
-        jid, task_id = self.queued_task()
-        r = self.runner.post("/api/runner/claim", json={"wait": 0}, headers=self.hdr)
-        self.assertEqual(r.status_code, 200)
-        task = r.json()["task"]
-        self.assertEqual((task["task_id"], task["application"]["job_id"]), (task_id, jid))
-        e = self.runner.post(f"/api/runner/{task_id}/events", headers=self.hdr,
-                             json={"events": [{"event": "step", "data": {"step": "opened_page", "message": "Opened"}}]})
-        self.assertEqual(e.json()["accepted"], 1)
-        s = self.runner.post(f"/api/runner/{task_id}/screenshot", headers=self.hdr, data={"label": "form"},
-                             files={"file": ("../../../etc/passwd", make_png(), "text/plain")})
-        self.assertEqual(s.status_code, 200)
-        self.assertRegex(s.json()["screenshot"], r"_runner_form_[0-9a-f]{8}\.png$")
-        self.assertNotIn("passwd", s.json()["screenshot"])
-        done = self.runner.post(f"/api/runner/{task_id}/result", headers=self.hdr, json={"success": True})
-        self.assertEqual(done.json(), {"status": "accepted", "application": "ready_for_review"})
-
-    def test_bad_screenshots_over_http(self):
-        jid, task_id = self.queued_task()
-        self.runner.post("/api/runner/claim", json={"wait": 0}, headers=self.hdr)
-        url = f"/api/runner/{task_id}/screenshot"
-        for name, data in (("a.png", b"not a png"), ("a.png", b""), ("a.jpg", b"\xff\xd8\xff" + b"0" * 50)):
-            self.assertEqual(self.runner.post(url, headers=self.hdr, files={"file": (name, data, "image/png")}).status_code, 400)
-        big = make_png(pad_to=MAX_PNG_BYTES + 10)
-        self.assertEqual(self.runner.post(url, headers=self.hdr, files={"file": ("big.png", big, "image/png")}).status_code, 413)
-
-    def test_a_long_poll_with_nothing_to_do_answers_null(self):
-        t0 = time.time()
-        r = self.runner.post("/api/runner/claim", json={"wait": 1}, headers=self.hdr)
-        self.assertEqual((r.status_code, r.json()), (200, {"task": None, "browser": {"choice": "default", "path": ""}}))
-        self.assertGreaterEqual(time.time() - t0, 0.9)
-        self.assertLess(time.time() - t0, 5)
-
-    def test_hello_reports_the_browsers_and_answers_with_the_one_to_open(self):
-        report = {"os": "windows", "found": ["chrome", "edge"], "custom": {"path": "C:\\Apps\\ff\\firefox.exe", "verdict": "no", "reason": "Firefox is not Chromium-based"},
-                  "default": {"id": None, "name": "Firefox", "drivable": False}}
-        self.assertEqual(self.client.post("/api/settings", json={"runner_browser": "custom", "runner_browser_path": "C:\\Apps\\ff\\firefox.exe"}).status_code, 200)
-        r = self.runner.post("/api/runner/hello", json={"report": report}, headers=self.hdr)
-        self.assertEqual(r.json(), {"browser": {"choice": "custom", "path": "C:\\Apps\\ff\\firefox.exe"}})
-        tok = self.client.get("/api/settings/runner-tokens").json()["tokens"][0]
-        self.assertEqual(tok["browsers"], report)
-        self.assertEqual(self.runner.post("/api/runner/claim", json={"wait": 0}, headers=self.hdr).json()["browser"]["choice"], "custom")
-        self.assertEqual(self.runner.post("/api/runner/hello", json={"report": {"os": "windows", "found": "x"}}, headers=self.hdr).status_code, 400)
-        self.assertEqual(self.runner.post("/api/runner/hello", json={}, headers=self.hdr).status_code, 400)
-
-    def test_the_agents_ai_calls_go_through_for_a_held_task_only(self):
-        from unittest import mock
-        from core import agent_llm
-        from tests.test_agent_llm import FakeClient, request
-        jid, task_id = self.queued_task()
-        fake = FakeClient(reply='{"x": "1"}')
-        url = "/api/runner/llm/chat/completions"
-        with mock.patch.object(agent_llm, "_client", fake.factory):
-            r = self.runner.post(url, json=request(), headers=self.hdr)
-            self.assertEqual(r.status_code, 400)
-            self.assertIn("X-Apex-Task", r.json()["error"]["message"], "errors are OpenAI-shaped")
-            r = self.runner.post(url, json=request(), headers={**self.hdr, "X-Apex-Task": task_id})
-            self.assertEqual(r.status_code, 409, "not claimed yet")
-            self.runner.post("/api/runner/claim", json={"wait": 0}, headers=self.hdr)
-            r = self.runner.post(url, json=request(), headers={**self.hdr, "X-Apex-Task": task_id})
-            self.assertEqual(r.status_code, 200, r.text)
-            self.assertEqual(r.json()["choices"][0]["message"]["content"], '{"x": "1"}')
-            self.assertEqual(self.runner.post(url, json=request(stream=True), headers={**self.hdr, "X-Apex-Task": task_id}).status_code, 400)
-            self.assertEqual(self.runner.post(url, content=b"not json", headers={**self.hdr, "X-Apex-Task": task_id}).status_code, 400)
-            self.assertEqual(self.client.post(url, json=request(), headers={"X-Apex-Task": task_id}).status_code, 401, "a session is not a runner")
-        self.assertEqual(len(fake.calls), 1)
-
-    def test_the_agent_model_settings(self):
-        from unittest import mock
-        from core import agent_llm
-        from tests.test_agent_llm import FakeClient
-        for body, code in (({"agent_llm_provider": "openai"}, 200), ({"agent_llm_provider": "nope"}, 400), ({"agent_llm_provider": ""}, 200),
-                           ({"agent_llm_model": "gpt-4o"}, 200), ({"agent_cost_cap_usd": "9"}, 400), ({"agent_cost_cap_usd": "0.5"}, 200),
-                           ({"agent_test_result": "{}"}, 400)):
-            self.assertEqual(self.client.post("/api/settings", json=body).status_code, code, body)
-        self.client.post("/api/settings", json={"openai_api_key": "sk-test-abcdefghijklmnop", "agent_llm_provider": "openai"})
-        view = self.client.get("/api/settings/agent-model").json()
-        self.assertEqual((view["provider"], view["model"], view["cap_usd"]), ("openai", "gpt-4o", 0.5))
-        self.assertEqual(view["capabilities"]["agent"], "good")
-        self.assertNotIn("sk-test-abcdefghijklmnop", json.dumps(view))
-        self.assertEqual(self.bob.get("/api/settings/agent-model").status_code, 403)
-        good = '{"notice_period": "45 days", "empty_field": "Expected CTC (LPA)", "button": "Send application"}'
-        with mock.patch.object(agent_llm, "_client", FakeClient(reply=good).factory), \
-                mock.patch.object(agent_llm, "render_test_image", lambda: b"\x89PNG\r\n\x1a\nx"):
-            r = self.client.post("/api/settings/agent-model/test", json={})
-        self.assertEqual((r.status_code, r.json()["ok"], r.json()["model"]), (200, True, "gpt-4o"))
-        self.assertEqual(self.client.get("/api/settings/agent-model").json()["test"]["ok"], True)
-        self.assertEqual(self.bob.post("/api/settings/agent-model/test", json={}).status_code, 403)
-
-    def test_a_tab_event_and_a_submit_only_claim_over_http(self):
-        jid, task_id = self.queued_task()
-        self.assertEqual(self.runner.post("/api/runner/claim", json={"wait": 0, "kinds": ["submit"]}, headers=self.hdr).json()["task"], None)
-        self.assertEqual(self.runner.post("/api/runner/claim", json={"wait": 0, "kinds": "submit"}, headers=self.hdr).status_code, 400)
-        self.assertEqual(self.runner.post("/api/runner/claim", json={"wait": 0}, headers=self.hdr).json()["task"]["task_id"], task_id)
-        self.runner.post(f"/api/runner/{task_id}/result", headers=self.hdr, json={"success": True})
-        r = self.runner.post("/api/runner/tab", json={"job_id": jid, "event": "submitted"}, headers=self.hdr)
-        self.assertEqual((r.status_code, r.json()["application"]), (200, "submitted"))
-        self.assertEqual(self.runner.post("/api/runner/tab", json={"job_id": jid, "event": "nope"}, headers=self.hdr).status_code, 400)
-        self.assertEqual(self.client.post("/api/runner/tab", json={"job_id": jid, "event": "kept"}).status_code, 401)
-
-    def test_a_sign_in_file_for_apex_runner(self):
-        r = self.client.post("/api/settings/runner-tokens/setup-file", json={"label": "Desk PC", "server": "https://apex.example.com/"})
-        self.assertEqual((r.status_code, r.headers["content-disposition"]), (200, 'attachment; filename="apex-runner.json"'))
-        f = r.json()
-        self.assertEqual((f["server"], f["label"]), ("https://apex.example.com", "Desk PC"))
-        self.assertEqual(self.runner.post("/api/runner/claim", json={"wait": 0}, headers={"Authorization": f"Bearer {f['token']}"}).status_code, 200,
-                         "the token in it works")
-        listed = self.client.get("/api/settings/runner-tokens").json()["tokens"]
-        self.assertIn("Desk PC", [t["label"] for t in listed])
-        self.assertNotIn(f["token"], json.dumps(listed))
-        for bad in ({"label": "x", "server": "javascript:alert(1)"}, {"label": "x", "server": "https://a.com/?q=1"}, {"label": "", "server": "https://a.com"}):
-            self.assertEqual(self.client.post("/api/settings/runner-tokens/setup-file", json=bad).status_code, 400, bad)
-        self.assertEqual(self.bob.post("/api/settings/runner-tokens/setup-file", json={"label": "x", "server": "https://a.com"}).status_code, 403)
-        self.assertEqual(self.client.post("/api/settings", json={"runner_download_url": "http://x/ApexRunner.exe"}).status_code, 400)
-        self.assertEqual(self.client.post("/api/settings", json={"runner_download_url": "https://github.com/a/b/releases/latest/download/ApexRunner.exe"}).status_code, 200)
-
-    def test_the_extension_download(self):
-        import io
-        import zipfile
-        r = self.client.get("/api/settings/runner-extension.zip")
-        self.assertEqual((r.status_code, r.headers["content-type"]), (200, "application/zip"))
-        names = sorted(zipfile.ZipFile(io.BytesIO(r.content)).namelist())
-        self.assertEqual(names, [f"apex-bring-my-logins/{n}" for n in ("logins.js", "manifest.json", "popup.css", "popup.html", "popup.js")])
-        self.assertEqual(self.bob.get("/api/settings/runner-extension.zip").status_code, 403)
-        self.assertEqual(self.runner.get("/api/settings/runner-extension.zip", headers=self.hdr).status_code, 401)
-
-    def test_the_browser_settings_are_validated_and_owner_only(self):
-        for body, code in (({"runner_browser": "edge"}, 200), ({"runner_browser": "firefox"}, 400), ({"runner_browser": ""}, 400),
-                           ({"runner_browser_path": "C:\\x\nrm"}, 400), ({"runner_browser_path": "x" * 401}, 400),
-                           ({"runner_browser_path": '"/opt/thorium/thorium"'}, 200)):
-            self.assertEqual(self.client.post("/api/settings", json=body).status_code, code, body)
-        s = self.client.get("/api/settings").json()["settings"]
-        self.assertEqual((s["runner_browser"], s["runner_browser_path"]), ("edge", "/opt/thorium/thorium"))
-        self.assertEqual(self.bob.post("/api/settings", json={"runner_browser": "chrome"}).status_code, 403)
-
-    def test_the_executor_setting_is_validated(self):
-        self.assertEqual(self.client.post("/api/settings", json={"executor": "runner"}).status_code, 200)
-        self.assertEqual(self.client.post("/api/settings", json={"executor": "cloud"}).status_code, 400)
-        self.assertEqual(self.bob.post("/api/settings", json={"executor": "server"}).status_code, 403)
 
 
 if __name__ == "__main__":

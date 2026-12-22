@@ -14,9 +14,9 @@ Orchestrator below moves the job's stage as the run progresses, and the
 routes decide what is allowed from the stage, not from this state.
 """
 
+import dataclasses
 import json
 import logging
-from contextlib import contextmanager
 from dataclasses import dataclass, field, asdict
 from datetime import datetime
 from enum import Enum
@@ -63,7 +63,6 @@ class ApplicationSession:
     bank_used:       list       = field(default_factory=list)   # bank entries already counted as used by it
     bank_confirm:    dict       = field(default_factory=dict)   # field_key -> a saved answer awaiting your confirmation
     site_type:       str        = ""                            # the kind of flow (applier/site_type.py), set when the page is first opened
-    filler:          str        = ""                            # who fills the form: an adapter's name, or "universal" (see Orchestrator._filler)
     log:             list[str]  = field(default_factory=list)
     created_at:      str = field(default_factory=lambda: datetime.now().isoformat())
     updated_at:      str = field(default_factory=lambda: datetime.now().isoformat())
@@ -76,13 +75,19 @@ class ApplicationSession:
             json.dump(asdict(self), f, indent=2, ensure_ascii=False)
 
     @classmethod
+    def _from_saved(cls, data: dict):
+        """A saved session; keys an older version wrote and this one no longer has are ignored."""
+        known = {f.name for f in dataclasses.fields(cls)}
+        return cls(**{k: v for k, v in data.items() if k in known})
+
+    @classmethod
     def load(cls, job_id: str):
         p = cfg.SESSIONS_DIR / f"{job_id}.json"
         if not p.exists():
             return None
         try:
             with open(p, "r", encoding="utf-8") as f:
-                return cls(**json.load(f))
+                return cls._from_saved(json.load(f))
         except Exception as e:
             logger.warning(f"Session load error {job_id}: {e}")
             return None
@@ -93,7 +98,7 @@ class ApplicationSession:
         for p in cfg.SESSIONS_DIR.glob("*.json"):
             try:
                 with open(p, "r", encoding="utf-8") as f:
-                    sessions.append(cls(**json.load(f)))
+                    sessions.append(cls._from_saved(json.load(f)))
             except Exception:
                 pass
         return sorted(sessions, key=lambda s: s.updated_at, reverse=True)
@@ -162,7 +167,6 @@ class Orchestrator:
         self._prepare_kit()
         s.transition(State.ANALYZING, "Starting application")
         s.iteration = 1
-        s.filler = ""                       # a (re)start chooses its filler afresh
         self._emit(emit, "state", State.ANALYZING.value)
 
         profile = self.profile_db.summary()
@@ -508,24 +512,6 @@ class Orchestrator:
         from db.settings_db import SettingsDB
         return SettingsDB.get()
 
-    def _answers_kw(self, profile: dict | None) -> dict:
-        """{"answers": AnswerContext} for the form code, or {} if the bank can't
-        be opened: a problem with the bank must never stop an application.
-        The bank is the JOB OWNER'S (legacy unowned rows belong to the first
-        account, as everywhere), kept in the same database file as the jobs; the
-        profile's facts are offered only to the profile's owner."""
-        try:
-            from applier.answers import AnswerContext
-            from db.answer_bank_db import AnswerBank, PROFILE_OWNER_ID
-            uid = self.job.get("user_id") or PROFILE_OWNER_ID
-            flat = (profile or {}).get("_answered") if uid == PROFILE_OWNER_ID else None
-            return {"answers": AnswerContext(AnswerBank(uid, self.jobs_db.path),
-                                             self.job.get("company", ""),
-                                             profile=flat, state=self.session)}
-        except Exception:
-            logger.exception(f"[Session {self.job_id[:8]}] answer bank unavailable; continuing without it")
-            return {}
-
     def _step(self, code: str, message: str, data: dict | None = None):
         """Record progress on the job's timeline (application_events, kind
         "step"). Bookkeeping must never break a run, so nothing escapes."""
@@ -554,17 +540,12 @@ class Orchestrator:
     # ── the executor seam ─────────────────────────────────────────
 
     def _executor(self):
-        """Who does the browser work for this application (applier/executors.py):
-        this machine, or a runner on the user's own computer. Today's behaviour
-        (the server) if anything about the choice cannot be read."""
+        """Who does the browser work for this application: the app's built-in runner
+        (applier/executors.py). `self.executor`, when set, is used instead (tests)."""
+        if getattr(self, "executor", None) is not None:
+            return self.executor
         from applier import executors
-        from db.answer_bank_db import PROFILE_OWNER_ID
-        try:
-            return executors.choose(self._settings(), self.job.get("user_id") or PROFILE_OWNER_ID,
-                                    self.jobs_db.path)
-        except Exception:
-            logger.exception(f"[Session {self.job_id[:8]}] could not choose an executor; using the server")
-            return executors.ServerExecutor()
+        return executors.RunnerExecutor()
 
     def _before_pass(self, kind: str, emit=None):
         """Called by the executor once it is ready to start the pass."""
@@ -575,13 +556,10 @@ class Orchestrator:
     def _execute(self, kind: str, label: str, profile, emit, params: dict):
         """Run the browser part of a pass through the executor. Returns
         (result, None) when there is a result to finish, or (None, session) when
-        the pass is already settled for now: failed, or LEFT FOR A RUNNER (the
-        runner's report resumes it through finish_pass)."""
-        from applier import executors
+        the pass is already settled for now: failed, or LEFT FOR THE RUNNER (its
+        report resumes it through finish_pass)."""
         try:
             outcome = self._executor().execute(self, kind, profile, emit, params)
-        except executors.BrowserLaunchError as e:
-            return None, self._fail(f"Browser launch failed: {e.original}", e.original)
         except Exception as e:
             logger.exception(f"{label} error {self.job_id}")
             return None, self._fail(str(e), e)
@@ -659,83 +637,6 @@ class Orchestrator:
         s.save()
         return s
 
-    @contextmanager
-    def _resume_file(self):
-        """Yields the path of the resume the form code should upload - the kit's
-        variant (else the user's default), decrypted into a temp file - or None
-        (the single resume.pdf, as before) when there is none or it cannot be
-        read. The temp file lives for the WHOLE pass that fills and submits the
-        form, because the browser reads an uploaded file when the form is sent,
-        and is deleted when the pass ends. A resume that cannot be decrypted is
-        put on the timeline; it never stops the application."""
-        from contextlib import ExitStack
-        from applier import kit
-        path = None
-        with ExitStack() as stack:
-            try:
-                source = kit.resume_for(self.job, self.jobs_db.path)
-                if source is not None:
-                    path = stack.enter_context(source.materialize())
-            except Exception as e:
-                logger.error(f"[Session {self.job_id[:8]}] chosen resume unavailable ({type(e).__name__}); using resume.pdf")
-                self._step("resume_unavailable", "The chosen resume could not be read - using the single resume file instead")
-            yield path
-
-    def _adapter(self):
-        """The site adapter (applier/adapters) that fills this application, or
-        None for the universal filler. Chosen by the detected site type - or what
-        the URL alone says, before the page has been opened - on the first pass,
-        and kept (session.filler) so every later pass of THIS application uses
-        the same filler: a fall back to the universal one is for good, which
-        is what makes it happen once."""
-        from applier import adapters, autonomy
-        s = self.session
-        if s.filler == "universal":
-            return None
-        if s.filler:
-            return adapters.get(s.filler)
-        return adapters.adapter_for(autonomy.site_type_for(self.job, s.site_type), self.job.get("url", ""))
-
-    def _run_pass(self, name: str, page, profile, *args, **kw) -> dict:
-        """Run pass `name` with the kit's resume decrypted for the pass (see
-        _resume_file), through _dispatch."""
-        with self._resume_file() as resume:
-            if resume is not None:
-                kw = {**kw, "resume_path": resume}
-            return self._dispatch(name, page, profile, args, kw)
-
-    def _dispatch(self, name: str, page, profile, args: tuple, kw: dict) -> dict:
-        """Run pass `name` (run_application | run_iteration2 | run_submit) with the
-        adapter for this application if there is one, else the universal filler.
-
-        An adapter that meets something it cannot handle raises UnsupportedForm:
-        that is put on the timeline and the same pass is run once by the
-        universal filler, which then stays this application's filler. If the
-        universal filler fails too, its error carries the adapter's too, so it
-        classifies as unsupported_form (unless it is a more specific blocker, a
-        captcha say) and the job goes to needs_you."""
-        from applier import adapters, universal
-        from applier.adapters import runner
-        s = self.session
-        adapter = self._adapter()
-        if adapter is not None:
-            try:
-                result = getattr(runner, name)(adapter, page, self.job, profile, *args, **kw)
-                s.filler = adapter.name
-                return result
-            except adapters.UnsupportedForm as e:
-                logger.warning(f"[Session {self.job_id[:8]}] {e}; using the universal filler")
-                self._step("adapter_fallback",
-                           f"The {adapter.name} adapter could not handle this form ({e.detail}) - using the general filler",
-                           {"adapter": adapter.name, "reason": e.detail})
-                s.filler = "universal"
-                result = getattr(universal, name)(page, self.job, profile, *args, **kw)
-                if not result.get("success") and result.get("error"):
-                    result = {**result, "error": f"{result['error']} - after the {adapter.name} adapter reported: {e}"}
-                return result
-        s.filler = "universal"
-        return getattr(universal, name)(page, self.job, profile, *args, **kw)
-
     def _after_review(self, emit=None):
         """The application is at ready_for_review. Put it in the autonomy
         ledger and, if a rule says so (applier/autonomy.py), approve it now
@@ -781,10 +682,6 @@ class Orchestrator:
 
     def _last_screenshot(self) -> str:
         return self.session.screenshots[-1] if self.session.screenshots else ""
-
-    def _open_browser(self, playwright):
-        from core.browser import launch_browser
-        return launch_browser(playwright)
 
     def _apply_corrections(self, corrections: list[str]):
         """
@@ -841,11 +738,6 @@ class Orchestrator:
                     self.profile_db.set_many(safe, source="correction")
         except Exception as e:
             logger.warning(f"Correction LLM failed: {e}")
-
-    def _emit_fn(self, emit):
-        def fn(event, data):
-            self._emit(emit, event, data)
-        return fn
 
     def _emit(self, emit_fn, event: str, data):
         if event == "log" and isinstance(data, str):

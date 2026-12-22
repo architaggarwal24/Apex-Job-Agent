@@ -32,6 +32,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from tests.inline import InlineExecutor
+
 from cryptography.fernet import Fernet
 os.environ.setdefault("APP_ENCRYPTION_KEY", Fernet.generate_key().decode())
 
@@ -258,10 +260,10 @@ class OrchestratorBase(Base):
         o.session = ApplicationSession.load(job["job_id"]) or ApplicationSession(
             job_id=job["job_id"], job_url=job["url"], job_title="t", company=job["company"], source="linkedin")
 
-        def open_browser(pw):
-            self.browser.append("Orchestrator._open_browser")
+        def open_browser():
+            self.browser.append("open the browser")
             return Ctx()
-        o._open_browser = open_browser
+        o.executor = InlineExecutor(open_browser)
         return o
 
     def stage(self, job):
@@ -280,7 +282,7 @@ class NoBrowserInAssistTests(OrchestratorBase):
     def test_the_instrumentation_does_catch_browser_code_in_auto_mode(self):
         job = self.job(stage="preparing")                      # a Greenhouse URL: auto
         self.orchestrator(job).run_iter1()
-        self.assertEqual(self.browser[:3], ["sync_playwright", "Orchestrator._open_browser", "adapters.run_application"])
+        self.assertEqual(self.browser[:2], ["open the browser", "adapters.run_application"])
 
     def test_linkedin_runs_no_browser_code_and_lands_in_ready_for_review(self):
         job = self.assist_pass(self.LINKEDIN)
@@ -301,7 +303,7 @@ class NoBrowserInAssistTests(OrchestratorBase):
         self.settings = Settings(quality_first="false", daily_apply_limit=0)
         job = self.job(url="https://jobs.lever.co/acme/ab12cd34-0000-4aaa-8bbb-1234567890ab", stage="preparing")
         self.orchestrator(job).run_iter1()
-        self.assertIn("sync_playwright", self.browser)
+        self.assertIn("open the browser", self.browser)
 
     def test_the_global_setting_puts_every_site_on_assist(self):
         self.settings = Settings(apply_mode="assist", quality_first="false", daily_apply_limit=0)
@@ -313,7 +315,7 @@ class NoBrowserInAssistTests(OrchestratorBase):
         self.settings = Settings(apply_mode="assist", apply_mode_overrides='{"greenhouse": "auto"}',
                                  quality_first="false", daily_apply_limit=0)
         self.orchestrator(self.job(stage="preparing")).run_iter1()
-        self.assertIn("sync_playwright", self.browser)
+        self.assertIn("open the browser", self.browser)
         self.browser.clear()
         self.orchestrator(self.job(url="https://jobs.lever.co/a/1", stage="preparing")).run_iter1()
         self.assertEqual(self.browser, [])
@@ -321,14 +323,14 @@ class NoBrowserInAssistTests(OrchestratorBase):
     def test_clearing_the_overrides_puts_linkedin_back_on_auto(self):
         self.settings = Settings(apply_mode_overrides="{}", quality_first="false", daily_apply_limit=0)
         self.assist_pass(self.LINKEDIN)
-        self.assertIn("sync_playwright", self.browser)
+        self.assertIn("open the browser", self.browser)
 
     def test_the_mode_is_read_when_the_pass_runs(self):
         a = self.job(url=self.LINKEDIN, stage="preparing")
         self.settings = Settings(apply_mode_overrides='{"linkedin_easy_apply": "auto"}', quality_first="false",
                                  daily_apply_limit=0)
         self.orchestrator(a).run_iter1()
-        self.assertIn("sync_playwright", self.browser)
+        self.assertIn("open the browser", self.browser)
         self.browser.clear()
         self.settings = Settings(quality_first="false", daily_apply_limit=0)
         b = self.job(url=self.INDEED, stage="preparing")
@@ -434,7 +436,7 @@ class NoBrowserInAssistTests(OrchestratorBase):
         auto = self.job(stage="queued")                       # Greenhouse: auto
         w2 = worker()
         w2._run_job(db, self.settings, db.get_by_id(auto["job_id"]))
-        self.assertIn("sync_playwright", self.browser)
+        self.assertIn("open the browser", self.browser)
         self.assertEqual(w2._not_before, 1077.0, "an automated job still waits before the next one")
 
 

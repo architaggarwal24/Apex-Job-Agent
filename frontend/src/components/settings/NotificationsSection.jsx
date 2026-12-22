@@ -94,6 +94,8 @@ export default function NotificationsSection({ owner }) {
           <Secret k="notify_telegram_bot_token" label="Bot token" saved={saved} v={v} set={set} />
           <Field k="notify_telegram_chat_id" label="Chat id" v={v} set={set} placeholder="123456789 or @channel" />
         </div>
+        <Toggle label="Approve or skip from Telegram" name="telegram actions" checked={v.notify_telegram_actions_enabled === 'true'} onChange={x => set('notify_telegram_actions_enabled', String(x))} />
+        <div className="hint">Each application ready for review arrives as its own message with Approve and Skip buttons. Approve only appears when nothing in it is flagged; it does exactly what Approve in the app does, with the same daily limit and practice mode. Only presses from this chat count.</div>
         <div className="row"><button className="btn sm" type="button" disabled={!!testing} onClick={() => test('telegram')}>{testing === 'telegram' ? 'Sending…' : 'Test Telegram'}</button></div>
         <h3 className="auto-h3">What to tell you</h3>
         {EVENTS.map(([k, l]) => <Toggle key={k} label={l} name={`notify ${k}`} checked={v[`notify_event_${k}`] === 'true'} onChange={x => set(`notify_event_${k}`, String(x))} />)}
