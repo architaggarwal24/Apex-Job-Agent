@@ -30,7 +30,7 @@ sys.path.insert(0, str(ROOT))
 from core import redact  # noqa: E402
 
 GOOGLE = "AQ.Fake0Key1For2Tests3Only4Fake-0Key1For2Tests3Only4F"
-TG = "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw"
+TG = "123456789:" + "AAFakeTelegramBotTokenForTests_1234"   # invented, and split so secret scanners do not flag it
 FERNET = "Ftjz873_yMmzdCo4A3_aiexPGYqWv-S4yddPCWeL3a4="
 
 
