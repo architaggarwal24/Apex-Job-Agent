@@ -30,12 +30,11 @@ export default function ThemeSwitch() {
   }
 
   return (
-    <button type="button" className="theme-switch" onClick={flip} aria-label={`Switch to ${next} mode`} title={`Switch to ${next} mode`}>
+    <button type="button" className="tool" onClick={flip} aria-label={`Switch to ${next} mode`} title={`Switch to ${next} mode`}>
       <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
         <circle cx="12" cy="12" r="7.5" />
         <path d="M12 4.5a7.5 7.5 0 0 1 0 15z" fill="currentColor" stroke="none" />
       </svg>
-      <span>{theme === 'dark' ? 'Dark' : 'Light'}</span>
     </button>
   )
 }

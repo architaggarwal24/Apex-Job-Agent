@@ -7,7 +7,7 @@ It is a static Next.js export (`out/`). Accounts and synced data live in Supabas
 
 | Path | What it is |
 |---|---|
-| `/` | Landing page: one scroll. The name writes itself, turns into the mark, then roles sort themselves, a form fills itself, everything stops on Approve, the app itself (recorded), the specs, and the name again with the download |
+| `/` | Landing page: one flight through a valley drawn live in 3D. Job slips blow past, become a sorted board, fill a form, then everything freezes until you press Approve; then the stream of sent applications, the app itself (recorded), every system it can fill, the specs, and dawn with the download |
 | `/signup/`, `/signin/` | Create an account, sign in (Supabase email + password) |
 | `/forgot/`, `/reset/` | Password reset: send the link, then choose a new password |
 | `/dashboard/` | Synced applications, computers, profile summary, account (remove synced data, delete account) |
@@ -62,7 +62,14 @@ The app sends only the summary listed on the privacy page (see `core/cloud.py` i
 - `public/reel/` holds the recording of the app (Apex 0.1.0 with example data; the candidate "Asha Rao"
   is made up) as WebM and MP4 in dark and light, with a WebP poster each. It loads only when it scrolls
   into view, and waits for a tap when motion is reduced or Save-Data is on.
-- The moving parts run on one scroll loop (`src/lib/scroll.js`). The page's resting state is the
-  finished one, in CSS, so it reads fully with JavaScript off or with reduced motion.
+- `src/film/film.js` is the page's one clock: it smooths scrolling and tells every scene how far it is.
+  `src/film/world.js` draws the valley (three.js: contour lines, up to 2,600 paper slips, one lamp) and holds
+  the camera's flight (`PATH`) and what the slips are doing (`SMS`), both by section number (`data-s` in the markup).
+- Words mark themselves with `data-clear`, and the picture dims itself behind them, so text stays readable.
+- Three things stop the motion: **Pause motion** in the bar (remembered), the freeze at Approve, and the
+  system's reduced-motion setting, which loads no 3D at all and shows every scene finished. The page also reads
+  fully without WebGL or JavaScript. A slow machine gets a lower resolution before it gets fewer frames.
+- To record the app again: run it with example data (invented companies only), capture 1280 x 800, and save
+  `reel-dark` and `reel-light` as `.mp4`, `.webm` and a `.webp` poster.
 - The page opens dark. The switch in the bar changes to light (and back) with one transition, and the
   choice is remembered on that browser.

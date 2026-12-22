@@ -45,7 +45,7 @@ its own licence. The full licence texts ship with each package (in `site-package
 | Phosphor icons (@phosphor-icons/react) | MIT | https://github.com/phosphor-icons/react |
 | Ronzino by Luigi Gorlero and Nunzio Mazzaferro, Collletttivo (via Fontsource) | SIL OFL 1.1 | https://www.collletttivo.it/typefaces/ronzino |
 | Necto Mono by Marco Condello, Collletttivo (via Fontsource) | SIL OFL 1.1 | https://www.collletttivo.it/typefaces |
-| Geist (the website) | SIL OFL 1.1 | https://github.com/vercel/geist-font |
+| three.js (the website) | MIT | https://github.com/mrdoob/three.js |
 
 ## Browser
 

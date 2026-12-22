@@ -25,14 +25,16 @@ const APP = [
   ['Next.js', 'MIT', 'https://github.com/vercel/next.js'],
   ['React', 'MIT', 'https://github.com/facebook/react'],
   ['Motion', 'MIT', 'https://github.com/motiondivision/motion'],
-  ['Lucide', 'ISC', 'https://github.com/lucide-icons/lucide'],
-  ['Inter', 'SIL Open Font License 1.1', 'https://github.com/rsms/inter'],
-  ['Archivo', 'SIL Open Font License 1.1', 'https://github.com/Omnibus-Type/Archivo'],
-  ['Geist Mono', 'SIL Open Font License 1.1', 'https://github.com/vercel/geist-font'],
+  ['Phosphor Icons', 'MIT', 'https://github.com/phosphor-icons/react'],
+  ['Ronzino', 'SIL Open Font License 1.1', 'https://github.com/collletttivo/ronzino'],
+  ['Necto Mono', 'SIL Open Font License 1.1', 'https://github.com/collletttivo/necto-mono'],
 ]
 const SITE_ONLY = [
   ['Supabase JS', 'MIT', 'https://github.com/supabase/supabase-js'],
-  ['Lenis', 'MIT', 'https://github.com/darkroomengineering/lenis'],
+  ['three.js', 'MIT', 'https://github.com/mrdoob/three.js'],
+  ['Next.js and React', 'MIT', 'https://github.com/vercel/next.js'],
+  ['Lucide', 'ISC', 'https://github.com/lucide-icons/lucide'],
+  ['Ronzino and Necto Mono', 'SIL Open Font License 1.1', 'https://github.com/collletttivo'],
 ]
 
 function Table({ rows }) {

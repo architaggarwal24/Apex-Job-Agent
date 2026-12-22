@@ -1,5 +1,7 @@
-import '@fontsource-variable/geist'
-import '@fontsource-variable/geist-mono'
+import '@fontsource/ronzino/latin-400.css'
+import '@fontsource/ronzino/latin-500.css'
+import '@fontsource/ronzino/latin-700.css'
+import '@fontsource/necto-mono/latin-400.css'
 import './globals.css'
 
 export const metadata = {
@@ -13,14 +15,14 @@ export const viewport = {
   width: 'device-width',
   initialScale: 1,
   viewportFit: 'cover',
-  themeColor: '#0c0d0f',
+  themeColor: '#111517',
 }
 
 // Before the first paint: the remembered look (dark unless you switched to light), and
 // html.moving when the visitor has not asked for reduced motion, so the home page can set
 // its scenes up without a flash. Without JavaScript the page stays dark and still.
 const BOOT = `(function(){var d=document.documentElement;try{if(localStorage.getItem('apex-theme')==='light')d.dataset.theme='light'}catch(e){}
-if(!matchMedia('(prefers-reduced-motion: reduce)').matches)d.classList.add('moving')})()`
+if(!matchMedia('(prefers-reduced-motion: reduce)').matches){d.classList.add('moving');try{if(localStorage.getItem('apex-motion')==='off')d.classList.add('paused')}catch(e){}}})()`
 
 export default function RootLayout({ children }) {
   return (

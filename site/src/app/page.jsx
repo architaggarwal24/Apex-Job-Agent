@@ -5,13 +5,16 @@ import Opening from '@/components/Opening'
 import Sort from '@/components/Sort'
 import Form from '@/components/Form'
 import Stop from '@/components/Stop'
+import Track from '@/components/Track'
 import Reel from '@/components/Reel'
+import Reach from '@/components/Reach'
 import Close from '@/components/Close'
+import World from '@/film/World'
 import { FACTS, SITE } from '@/lib/site'
 
-// One scroll, in the order of an application: the name, the roles sorting themselves, the
-// form filling itself (the longest stretch), the stop before sending, the app itself, the
-// facts, and the name again with the download.
+// One flight, in the order of an application: the promise, the storm of roles becoming a board,
+// the form filling itself, the stop, the stream of sent applications, the app, its reach, the
+// facts, and dawn. <World> draws the valley behind all of it; src/film/film.js keeps the time.
 const SPECS = [
   ['Runs on', FACTS.windows],
   ['Installer', <>About {FACTS.installerMb} MB<sup><a href="#fn-1" aria-label="Note 1">1</a></sup></>],
@@ -28,22 +31,18 @@ const SPECS = [
 export default function Home() {
   return (
     <>
+      <World />
       <Nav over />
       <main id="main" className="home">
         <Opening />
         <Sort />
-
-        <section className="reach grid12" aria-labelledby="reach-h">
-          <p className="reach-n" id="reach-h">{FACTS.sites}</p>
-          <p className="reach-say">application systems and job boards it can fill, from Greenhouse and Lever to Workday and Naukri.
-            Anywhere else, it stops before typing a thing.<sup><a href="#fn-2" aria-label="Note 2">2</a></sup></p>
-        </section>
-
         <Form />
         <Stop />
+        <Track />
         <Reel />
+        <Reach />
 
-        <section className="specs grid12" aria-labelledby="specs-h">
+        <section data-s="7" className="specs" aria-labelledby="specs-h"><div className="grid12">
           <h2 id="specs-h">Specifications</h2>
           <table>
             <tbody>
@@ -52,10 +51,10 @@ export default function Home() {
           </table>
           <ol className="notes">
             <li id="fn-1">Apex_0.1.0_x64-setup.exe, 99,221,730 bytes, built on 27 November 2026. A later build may differ slightly.</li>
-            <li id="fn-2">Counted from the list Apex 0.1.0 checks before it fills a form: the job&apos;s own site, the company&apos;s site, or one of these.</li>
+            <li id="fn-2">The 26 named above, from the list Apex 0.1.0 checks before it fills a form. It also fills forms on the job&apos;s own site and the company&apos;s site.</li>
             <li id="fn-3">Apex 0.1.0. The <Link className="link" href="/privacy/">privacy policy</Link> names each field.</li>
           </ol>
-        </section>
+        </div></section>
 
         {SITE.review && (
           <figure className="pull grid12">
